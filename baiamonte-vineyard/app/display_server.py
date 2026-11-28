@@ -1,6 +1,7 @@
 """LAN-only, read-only server for the 32-inch vineyard kiosk display."""
 
 import json
+import hashlib
 import logging
 import re
 import threading
@@ -62,6 +63,8 @@ CAMERA_CACHE_SECONDS = 60
 CAMERA_STALE_SECONDS = 30 * 60
 _camera_cache: dict[str, tuple[float, bytes, str, str | None]] = {}
 _camera_failures: dict[str, tuple[int, float]] = {}
+# Display-only receipt evidence; never dates pixels or replaces the verified disk image.
+_camera_observations: dict[str, tuple[str, str]] = {}
 _camera_capture_lock = threading.Lock()
 CAMERA_CACHE_DIR = Path("/data/tv-camera-cache")
 TRAFFIC_CACHE_SECONDS = 45
@@ -111,6 +114,33 @@ def _home_assistant_capture_time(entity_id: str, token: str) -> str | None:
         return None
 
 
+def _home_assistant_received_time(entity_id: str, token: str) -> str | None:
+    """Allow a recent event preview without claiming its receipt dates the pixels."""
+    try:
+        request = urllib.request.Request(
+            "http://supervisor/core/api/states/" + urllib.parse.quote(entity_id, safe="."),
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+        )
+        with urllib.request.urlopen(request, timeout=2) as response:
+            payload = json.loads(response.read(256 * 1024))
+        attributes = payload.get("attributes") or {}
+        if (attributes.get("snapshot_time_basis") != "received"
+                or "push_event" not in str(attributes.get("snapshot_source") or "")
+                or not attributes.get("snapshot_available")):
+            return None
+        evidence = snapshot_evidence(attributes.get("snapshot_updated_at"))
+        if evidence["age_seconds"] is None or evidence["age_seconds"] > 86400:
+            return None
+        return evidence["captured_at"]
+    except (OSError, ValueError, TypeError, AttributeError, json.JSONDecodeError):
+        return None
+
+
+def _observed_preview(entity_id: str, content: bytes) -> bool:
+    observation = _camera_observations.get(entity_id)
+    return bool(observation and observation[1] == hashlib.sha256(content).hexdigest())
+
+
 def _saved_camera(entity_id: str) -> tuple[bytes, str, int, str | None] | None:
     path = _saved_camera_path(entity_id)
     try:
@@ -118,8 +148,11 @@ def _saved_camera(entity_id: str) -> tuple[bytes, str, int, str | None] | None:
         if not content:
             return None
         media_type = "image/png" if content.startswith(b"\x89PNG\r\n\x1a\n") else "image/jpeg"
+        captured_at = _saved_camera_capture_time(entity_id, content)
         age_seconds = max(0, int(time.time() - path.stat().st_mtime))
-        return content, media_type, age_seconds, _saved_camera_capture_time(entity_id, content)
+        # Rewriting an old image must not renew its scheduler-cache lifetime.
+        age_seconds = max(age_seconds, snapshot_evidence(captured_at)["age_seconds"] or 0)
+        return content, media_type, age_seconds, captured_at
     except OSError:
         return None
 
@@ -504,7 +537,7 @@ def camera_snapshot(entity_id: str) -> Response:
     saved = _saved_camera(entity_id)
     # The scheduler is another process: its verified disk frame may advance
     # while this worker still holds older pixels in memory.
-    if saved and saved[3] and (not cached or not cached[3] or saved[3] > cached[3]):
+    if saved and saved[3] and (not cached or (not cached[3] and not _observed_preview(entity_id, cached[1])) or (cached[3] and saved[3] > cached[3])):
         cached = (now - min(saved[2], CAMERA_CACHE_SECONDS), saved[0], saved[1], saved[3])
         _camera_cache[entity_id] = cached
     if cached and now - cached[0] < CAMERA_CACHE_SECONDS:
@@ -555,6 +588,7 @@ def camera_snapshot(entity_id: str) -> Response:
         if not token:
             raise RuntimeError("Home Assistant camera access is unavailable")
         before_time = source_time or _home_assistant_capture_time(entity_id, token)
+        before_received = _home_assistant_received_time(entity_id, token) if before_time is None else None
         request = urllib.request.Request(
             "http://supervisor/core/api/camera_proxy/" + urllib.parse.quote(entity_id, safe="."),
             headers={"Authorization": f"Bearer {token}", "Accept": "image/jpeg,image/png"},
@@ -573,6 +607,21 @@ def camera_snapshot(entity_id: str) -> Response:
         captured_at = snapshot_evidence(after_time if before_time == after_time else None)["captured_at"]
         retained = _saved_camera(entity_id)
         if retained and retained[3] and (not captured_at or retained[3] > captured_at):
+            received = _home_assistant_received_time(entity_id, token) if before_received and after_time is None else None
+            # A stable, recently received event preview can be useful on a TV when
+            # the last dated image is over a day old. Keep the verified disk frame
+            # intact, and provide no capture timestamp or freshness claim.
+            retained_evidence = snapshot_evidence(retained[3])
+            if (before_time is None and after_time is None and received == before_received
+                    and received is not None and received > retained[3]
+                    and (retained_evidence["age_seconds"] or 0) > 86400
+                    and content != retained[0]):
+                _camera_observations[entity_id] = (received, hashlib.sha256(content).hexdigest())
+                _camera_cache[entity_id] = (time.monotonic(), content, media_type, None)
+                return Response(content, media_type=media_type, headers={
+                    **_camera_headers(entity_id, "latest-observed"),
+                    "X-Baiamonte-Camera-Received-At": received,
+                })
             _camera_cache[entity_id] = (time.monotonic() - CAMERA_CACHE_SECONDS + 15, retained[0], retained[1], retained[3])
             return Response(retained[0], media_type=retained[1], headers=_camera_headers(entity_id, "saved-newer", captured_at=retained[3]))
         _camera_cache[entity_id] = (time.monotonic(), content, media_type, captured_at)

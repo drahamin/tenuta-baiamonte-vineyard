@@ -228,12 +228,12 @@ def _ha_get(path: str) -> Any:
         _ha_states_cache_lock.release()
 
 
-def _ha_post(path: str, payload: dict[str, Any]) -> Any:
+def _ha_post(path: str, payload: dict[str, Any], *, timeout: int = 30) -> Any:
     token = home_assistant_token()
     if not token:
         return None
     request = urllib.request.Request("http://supervisor/core/api" + path, data=json.dumps(json_ready(payload)).encode(), headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=30) as response:
+    with urllib.request.urlopen(request, timeout=timeout) as response:
         return json.loads(response.read() or b"[]")
 
 
@@ -693,9 +693,10 @@ def _capture_vineyard_visual_frame(rtsp_url: str) -> tuple[bytes, str, str]:
         _ha_post(
             "/services/eufy_security/capture_snapshot",
             {"entity_id": "camera.vineyard_north_2"},
+            timeout=130,
         )
         time.sleep(5.0)
-        snapshot = home_assistant_camera_snapshot("camera.vineyard_north_2")
+        snapshot = home_assistant_camera_snapshot("camera.vineyard_north_2", force_fresh=True)
         if not snapshot.get("fresh"):
             raise RuntimeError("Home Assistant returned only a cached frame")
         image = bytes(snapshot["data"])

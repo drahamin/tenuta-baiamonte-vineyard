@@ -186,8 +186,10 @@ class CisternLearningTests(unittest.TestCase):
         post.assert_called_once_with(
             "/services/eufy_security/capture_snapshot",
             {"entity_id": "camera.vineyard_north_2"},
+            timeout=130,
         )
         sleep.assert_called_once_with(5.0)
+        snapshot.assert_called_once_with("camera.vineyard_north_2", force_fresh=True)
         self.assertNotIn("secret", str(result))
 
     @patch("app.intelligence.home_assistant_camera_snapshot")

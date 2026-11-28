@@ -289,3 +289,81 @@ def test_restart_does_not_renew_old_disk_cache(monkeypatch, tmp_path):
     response = display_server.camera_snapshot("camera.example")
     assert response.body == b"new-verified-pixels"
     assert response.headers["X-Baiamonte-Camera-Captured-At"] == current
+
+
+def test_tv_shows_stable_recent_event_preview_without_redating_or_overwriting_evidence(monkeypatch, tmp_path):
+    old = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+    received = datetime.now(timezone.utc).isoformat()
+    monkeypatch.setattr(display_server, 'CAMERA_CACHE_DIR', tmp_path)
+    monkeypatch.setattr(display_server, 'runtime_option', lambda _k, default: default)
+    monkeypatch.setattr(display_server, 'get_settings', lambda: SimpleNamespace(tv_camera_entities='camera.example'))
+    monkeypatch.setattr(display_server, '_camera_cache', {})
+    monkeypatch.setattr(display_server, '_camera_failures', {})
+    monkeypatch.setattr(display_server, '_camera_observations', {})
+    monkeypatch.setattr(display_server, 'home_assistant_token', lambda: 'test')
+    monkeypatch.setattr(display_server, '_home_assistant_capture_time', lambda *_: None)
+    monkeypatch.setattr(display_server, '_home_assistant_received_time', lambda *_: received)
+    class Response(BytesIO):
+        def __init__(self):
+            super().__init__(b'latest-event-preview')
+            self.headers = Message()
+            self.headers['Content-Type'] = 'image/jpeg'
+    monkeypatch.setattr(display_server.urllib.request, 'urlopen', lambda *_a, **_k: Response())
+    display_server._remember_camera('camera.example', b'verified-pixels', old)
+    response = display_server.camera_snapshot('camera.example')
+    assert response.body == b'latest-event-preview'
+    assert response.headers['X-Baiamonte-Camera'] == 'latest-observed'
+    assert response.headers['X-Baiamonte-Camera-Received-At'] == received
+    assert 'X-Baiamonte-Camera-Captured-At' not in response.headers
+    assert 'X-Baiamonte-Camera-Age' not in response.headers
+    assert (tmp_path / 'camera.example.image').read_bytes() == b'verified-pixels'
+    assert saved_snapshot_evidence(tmp_path / 'camera.example.image')['captured_at'] == old
+    # The older verified disk frame must not displace this preview on each tile read.
+    repeated = display_server.camera_snapshot('camera.example')
+    assert repeated.body == b'latest-event-preview'
+    assert 'X-Baiamonte-Camera-Captured-At' not in repeated.headers
+
+
+def test_tv_does_not_use_preview_when_receipt_changes_while_pixels_are_read(monkeypatch, tmp_path):
+    old = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+    monkeypatch.setattr(display_server, 'CAMERA_CACHE_DIR', tmp_path)
+    monkeypatch.setattr(display_server, 'runtime_option', lambda _k, default: default)
+    monkeypatch.setattr(display_server, 'get_settings', lambda: SimpleNamespace(tv_camera_entities='camera.example'))
+    monkeypatch.setattr(display_server, '_camera_cache', {})
+    monkeypatch.setattr(display_server, '_camera_failures', {})
+    monkeypatch.setattr(display_server, '_camera_observations', {})
+    monkeypatch.setattr(display_server, 'home_assistant_token', lambda: 'test')
+    monkeypatch.setattr(display_server, '_home_assistant_capture_time', lambda *_: None)
+    receipts = iter([datetime.now(timezone.utc).isoformat(), (datetime.now(timezone.utc) + timedelta(seconds=1)).isoformat()])
+    monkeypatch.setattr(display_server, '_home_assistant_received_time', lambda *_: next(receipts))
+    class Response(BytesIO):
+        def __init__(self):
+            super().__init__(b'racing-preview')
+            self.headers = Message()
+            self.headers['Content-Type'] = 'image/jpeg'
+    monkeypatch.setattr(display_server.urllib.request, 'urlopen', lambda *_a, **_k: Response())
+    display_server._remember_camera('camera.example', b'verified-pixels', old)
+    response = display_server.camera_snapshot('camera.example')
+    assert response.body == b'verified-pixels'
+    assert response.headers['X-Baiamonte-Camera-Captured-At'] == old
+
+
+def test_event_receipt_is_separate_from_capture_evidence_and_only_recent_events_qualify(monkeypatch):
+    current = datetime.now(timezone.utc).isoformat()
+    attrs = {'snapshot_time_basis': 'received', 'snapshot_source': 'disk_cache:push_event',
+             'snapshot_available': True, 'snapshot_updated_at': current}
+    class Response(BytesIO):
+        def __init__(self):
+            super().__init__(json.dumps({'attributes': attrs}).encode())
+    monkeypatch.setattr(display_server.urllib.request, 'urlopen', lambda *_a, **_k: Response())
+    assert display_server._home_assistant_received_time('camera.example', 'test') == current
+    from app.domains.camera_snapshot_evidence import source_capture_value
+    assert source_capture_value(attrs) is None
+    attrs['snapshot_updated_at'] = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+    assert display_server._home_assistant_received_time('camera.example', 'test') is None
+    attrs['snapshot_updated_at'] = current
+    attrs['snapshot_source'] = 'disk_cache:push_cache'
+    assert display_server._home_assistant_received_time('camera.example', 'test') is None
+    attrs['snapshot_source'] = 'disk_cache:push_event'
+    attrs['snapshot_available'] = False
+    assert display_server._home_assistant_received_time('camera.example', 'test') is None
