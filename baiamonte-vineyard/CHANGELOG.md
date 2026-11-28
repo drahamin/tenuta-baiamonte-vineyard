@@ -1,3 +1,7 @@
+## 1.11.134
+
+- Scale text and labels throughout the wide TV rotation, give Intelligence a larger lower row, and keep long Cellar, Etna and Communications lists within their cards.
+
 ## 1.11.133
 
 - Scale Today text on wide TVs, use two rows at 4K, and keep the decision text readable when space is tight.
