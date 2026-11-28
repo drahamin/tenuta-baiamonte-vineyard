@@ -1,3 +1,10 @@
+## 1.11.130
+
+- Fit both views of dual-doorbell snapshots inside the TV tile instead of cropping their portrait composite.
+- Show stable, recently received event previews on TV when dated evidence is over a day old, with capture time unknown; retain verified images for evidence.
+- Stop old cache-file rewrites from renewing an image's cache lifetime.
+- Give Vineyard visual-watch its full bounded HA capture budget and read directly from HA after capture.
+
 ## 1.11.129
 
 - Preserve loaded TV camera images across metadata refreshes and camera reordering.
