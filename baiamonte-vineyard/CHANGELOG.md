@@ -1,3 +1,7 @@
+## 1.11.131
+
+- Give TV weather advisories enough room to display their full instructions above the radar.
+
 ## 1.11.130
 
 - Fit both views of dual-doorbell snapshots inside the TV tile instead of cropping their portrait composite.
