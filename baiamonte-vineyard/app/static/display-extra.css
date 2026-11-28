@@ -158,7 +158,7 @@ header{height:10vh;min-height:72px}main{height:81vh;padding-left:3.2vw;padding-r
 .tv-tank-vessel.wine-red i{background:linear-gradient(180deg,#b86a67,#7d2736 38%,#43131f)!important}.tv-tank-vessel.wine-white i{background:linear-gradient(180deg,#f2dda0,#d7b85b 42%,#8c6d20)!important}.tv-tank-vessel.wine-rose i{background:linear-gradient(180deg,#f0b4a8,#d77981 42%,#8d354d)!important}.tv-tank-vessel.wine-neutral i{background:linear-gradient(180deg,#9ebca0,#4f7d5b)!important}
 
 /* Today-screen safe area for 1080p Samsung panels. */
-.screen[data-screen="0"] .hero-copy{margin-bottom:.8vh}.screen[data-screen="0"] .today-top-status{margin-bottom:.15vh}.screen[data-screen="0"] .today-tv-metrics{margin-bottom:.55vh}.screen[data-screen="0"] .today-tv-metrics .metric{min-height:0;padding:.7vh .7vw;border-radius:13px}.screen[data-screen="0"] .today-tv-metrics .metric strong{margin:.3vh 0;font-size:clamp(20px,1.65vw,32px);line-height:1}.screen[data-screen="0"] .today-tv-metrics .metric:nth-child(4) strong{overflow:hidden;font-size:clamp(14px,1.02vw,20px);line-height:1.12;white-space:nowrap}.screen[data-screen="0"] .today-tv-metrics .metric span,.screen[data-screen="0"] .today-tv-metrics .metric small{font-size:clamp(7px,.46vw,10px)}.screen[data-screen="0"] .tv-solar-range{margin:-.2vh 0 .45vh;padding:.35vh .65vw}.screen[data-screen="0"] .dashboard-grid{height:39vh;gap:.75vw}.screen[data-screen="0"].has-urgent .dashboard-grid{height:36.5vh}.screen[data-screen="0"] .dashboard-grid>.card{padding:1vh .9vw;border-radius:14px}.screen[data-screen="0"] .dashboard-grid .card-head{margin-bottom:.55vh}.screen[data-screen="0"] .weather-now strong{font-size:clamp(28px,3vw,56px);line-height:.95}.screen[data-screen="0"] .weather-now div{min-width:0;padding:1vw}.screen[data-screen="0"] .weather-now span{font-size:clamp(8px,.58vw,12px)}.screen[data-screen="0"] #tvTasks{max-height:32vh;overflow:hidden}.screen[data-screen="0"] #tvTasks .row{padding:.62vh .15vw}.screen[data-screen="0"] .next-decision h3{margin:.2vh 0 .5vh;font-size:clamp(15px,1.08vw,21px)}.screen[data-screen="0"] .next-decision p{display:-webkit-box;overflow:hidden;margin:.35vh 0;font-size:clamp(8px,.58vw,12px);line-height:1.28;-webkit-box-orient:vertical;-webkit-line-clamp:4}.screen[data-screen="0"] .harvest-glance{gap:.3vh}.screen[data-screen="0"] .harvest-glance>div{padding:.28vh 0}.screen[data-screen="0"] .estate-line{margin-top:.3vh}
+.screen[data-screen="0"] .hero-copy{margin-bottom:.8vh}.screen[data-screen="0"] .today-top-status{margin-bottom:.15vh}.screen[data-screen="0"] .today-tv-metrics{margin-bottom:.55vh}.screen[data-screen="0"] .today-tv-metrics .metric{min-height:0;padding:.7vh .7vw;border-radius:13px}.screen[data-screen="0"] .today-tv-metrics .metric strong{margin:.3vh 0;font-size:clamp(20px,1.65vw,32px);line-height:1}.screen[data-screen="0"] .today-tv-metrics .metric:nth-child(4) strong{overflow:hidden;font-size:clamp(14px,1.02vw,20px);line-height:1.12;white-space:nowrap}.screen[data-screen="0"] .today-tv-metrics .metric span,.screen[data-screen="0"] .today-tv-metrics .metric small{font-size:clamp(7px,.46vw,10px)}.screen[data-screen="0"] .tv-solar-range{margin:-.2vh 0 .45vh;padding:.35vh .65vw}.screen[data-screen="0"] .dashboard-grid{height:39vh;gap:.75vw}.screen[data-screen="0"].has-urgent .dashboard-grid{height:36.5vh}.screen[data-screen="0"] .dashboard-grid>.card{padding:1vh .9vw;border-radius:14px}.screen[data-screen="0"] .dashboard-grid .card-head{margin-bottom:.55vh}.screen[data-screen="0"] .weather-now strong{font-size:clamp(28px,3vw,56px);line-height:.95}.screen[data-screen="0"] .weather-now div{min-width:0;padding:1vw}.screen[data-screen="0"] .weather-now span{font-size:clamp(8px,.58vw,12px)}.screen[data-screen="0"] #tvTasks{max-height:32vh;overflow:hidden}.screen[data-screen="0"] #tvTasks .row{padding:.62vh .15vw}.screen[data-screen="0"] .next-decision h3{margin:.2vh 0 .5vh;font-size:clamp(15px,1.08vw,21px)}.screen[data-screen="0"] .next-decision{position:relative;min-height:0;overflow:hidden}.screen[data-screen="0"] .next-decision p{margin:.35vh 0;font-size:clamp(8px,.58vw,12px);line-height:1.28}.screen[data-screen="0"] .harvest-glance{gap:.3vh}.screen[data-screen="0"] .harvest-glance>div{padding:.28vh 0}.screen[data-screen="0"] .estate-line{margin-top:.3vh}
 .planning-tv-grid .rows{display:block;height:calc(100% - 2.7vh);min-height:0;overflow:hidden}.tv-etna-grid #tvEtnaNotices,.communications-tv-grid .tv-communications-list{height:calc(100% - 3vh);min-height:0;overflow:hidden}.tv-overflow-scroll{scrollbar-width:none}.tv-overflow-scroll::-webkit-scrollbar{display:none}
 .intelligence-bottom>.intelligence-lab-card{min-height:0;overflow:hidden}.intelligence-bottom #tvLabs{height:calc(100% - 3.2vh);min-height:0;overflow:hidden}
 .planning-tv-grid .planning-now .row b{display:-webkit-box;overflow:hidden;line-height:1.16;text-overflow:clip;white-space:normal;-webkit-box-orient:vertical;-webkit-line-clamp:2}
@@ -257,4 +257,61 @@ header{height:10vh;min-height:72px}main{height:81vh;padding-left:3.2vw;padding-r
     font-size:clamp(12px,.68vw,24px);white-space:nowrap;
   }
   nav[aria-label="Display pages"]>button[hidden]{display:none}
+}
+
+/* Give Today’s four panels room to be read across a wide TV. */
+@media (min-width:1600px) and (min-height:960px) and (min-aspect-ratio:16/10){
+  .screen[data-screen="0"]{
+    --today-text:clamp(14px,.86vw,34px);
+    --today-detail:clamp(11px,.65vw,26px);
+    --today-heading:clamp(19px,1.15vw,46px);
+  }
+  .screen[data-screen="0"] .dashboard-grid{
+    grid-template-rows:minmax(0,1fr);
+    gap:.9vh .8vw;
+  }
+  .screen[data-screen="0"] .dashboard-grid .card-head h2{font-size:var(--today-heading)}
+  .screen[data-screen="0"] .dashboard-grid .card-head span,
+  .screen[data-screen="0"] .today-tv-metrics .metric span,
+  .screen[data-screen="0"] .today-tv-metrics .metric small,
+  .screen[data-screen="0"] .estate-line,
+  .screen[data-screen="0"] .tv-card-facts small,
+  .screen[data-screen="0"] .tv-season-summary span,
+  .screen[data-screen="0"] .tv-season-focus span,
+  .screen[data-screen="0"] .tv-season-summary small,
+  .screen[data-screen="0"] .tv-season-focus small,
+  .screen[data-screen="0"] .row span,
+  .screen[data-screen="0"] .row time{font-size:var(--today-detail)}
+  .screen[data-screen="0"] .today-tv-metrics .metric strong{font-size:clamp(22px,1.65vw,66px)}
+  .screen[data-screen="0"] .today-tv-metrics .metric:nth-child(4) strong{font-size:clamp(14px,1.04vw,41px)}
+  .screen[data-screen="0"] .tv-today-weather-head>span{font-size:var(--today-text)!important}
+  .screen[data-screen="0"] .tv-today-weather-head small,
+  .screen[data-screen="0"] .tv-today-weather-primary span,
+  .screen[data-screen="0"] .tv-today-weather-detail small,
+  .screen[data-screen="0"] .tv-today-forecast time,
+  .screen[data-screen="0"] .tv-today-forecast small{font-size:var(--today-detail)}
+  .screen[data-screen="0"] .tv-today-weather-primary strong{font-size:clamp(28px,2vw,80px)}
+  .screen[data-screen="0"] .tv-today-weather-detail b,
+  .screen[data-screen="0"] .tv-today-forecast b,
+  .screen[data-screen="0"] .tv-card-facts b,
+  .screen[data-screen="0"] .tv-season-summary strong,
+  .screen[data-screen="0"] .tv-season-focus strong,
+  .screen[data-screen="0"] .row b,
+  .screen[data-screen="0"] .next-decision p,
+  .screen[data-screen="0"] .next-decision>b{font-size:var(--today-text)}
+  .screen[data-screen="0"] .next-decision h3{font-size:var(--today-heading)}
+  .screen[data-screen="0"] #tvTasks{position:relative;min-height:0;max-height:none}
+  .screen[data-screen="0"] .tv-card-facts{margin-top:.75vh}
+}
+
+@media (min-width:3200px) and (min-height:1800px) and (min-aspect-ratio:16/10){
+  .screen[data-screen="0"] .dashboard-grid{
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    grid-template-rows:repeat(2,minmax(0,1fr));
+  }
+  .screen[data-screen="0"] .tv-today-weather-primary{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .screen[data-screen="0"] .tv-today-weather-primary>div:nth-child(2){border-right:1px solid rgba(255,255,255,.08)}
+  .screen[data-screen="0"] .tv-today-weather-detail{grid-template-columns:repeat(5,minmax(0,1fr))}
+  .screen[data-screen="0"] .tv-today-weather-detail>span:nth-child(4n){border-right:1px solid rgba(255,255,255,.07)}
+  .screen[data-screen="0"] .tv-today-weather-detail>span:nth-child(5n){border-right:0}
 }
