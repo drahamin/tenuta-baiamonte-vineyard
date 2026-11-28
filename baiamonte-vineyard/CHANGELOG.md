@@ -1,3 +1,7 @@
+## 1.11.133
+
+- Scale Today text on wide TVs, use two rows at 4K, and keep the decision text readable when space is tight.
+
 ## 1.11.132
 
 - Make all three TV camera pages use the height available between the page heading and bottom navigation.
