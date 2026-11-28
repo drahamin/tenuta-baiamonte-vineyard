@@ -1,3 +1,7 @@
+## 1.11.132
+
+- Make all three TV camera pages use the height available between the page heading and bottom navigation.
+
 ## 1.11.131
 
 - Give TV weather advisories enough room to display their full instructions above the radar.

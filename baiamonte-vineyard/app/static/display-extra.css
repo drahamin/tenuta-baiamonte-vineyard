@@ -167,8 +167,7 @@ header{height:10vh;min-height:72px}main{height:81vh;padding-left:3.2vw;padding-r
    Primary grids used fixed vh heights before, which left empty bands on some TVs. */
 .screen[data-screen="0"].active,
 .screen[data-screen="1"].active,
-.screen[data-screen="3"].active,
-.screen[data-screen="4"].active,
+.camera-screen.active,
 .screen[data-screen="5"].active,
 .screen[data-screen="6"].active,
 .screen[data-screen="7"].active,
@@ -182,8 +181,7 @@ header{height:10vh;min-height:72px}main{height:81vh;padding-left:3.2vw;padding-r
 .screen.active>.tv-context-rail{flex:0 0 auto}
 .screen[data-screen="0"]>.dashboard-grid,
 .screen[data-screen="1"]>.split,
-.screen[data-screen="3"]>.camera-wall,
-.screen[data-screen="4"]>.camera-wall,
+.camera-screen>.camera-wall,
 .screen[data-screen="5"]>.traffic-shell,
 .screen[data-screen="6"]>.traffic-shell,
 .screen[data-screen="7"]>.planning-tv-grid,
