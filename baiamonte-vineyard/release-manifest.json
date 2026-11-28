@@ -50,7 +50,7 @@
     "db/migrations/234_direct_mobile_sessions.sql": "c6520b208fff4a7fe0c8067fd1287ae5ee53e7bb9b89b6ff424dbb4747657cd6",
     "config.yaml": "34c17b4758a139cc48857a97ad52a483fc20b3562716bcbcea4552e5ffc98c6a",
     "Dockerfile": "96cdf45df8764d463a3586a9ae381bf1240e91a09429a4c51e9e54b3b11edac2",
-    "CHANGELOG.md": "22479e58ae2c1f83bc3f5fbf17cd9435806400903413f12c0f1529f34cc70c3a",
+    "CHANGELOG.md": "eb368f358aafb3d3750ffc7766ad9cb3beb27e5cba55b3aa018719172fecfbc2",
     "app/domains/enology_process.py": "393c647bde64716ad03394c3415ffa6e1f867aca9dff4b43d292b350d0e141b9",
     "app/domains/laffort_catalog.py": "cece5ac3c8358b071ba5fe5230e8e2a0c10cb40cd059ef07ac1b01726ffe5117",
     "app/static/assets/enology-process.js": "ba0089c19c984d5e584ee118fc5601611eb2321bd0d5f3b423c126a2a7a959b7",
@@ -92,7 +92,7 @@
     "app/mlf_schema.py": "246bd3a49c15503bc577606ce33bbfd5dcbd9f20d99b7163549991ad3068eabe",
     "db/migrations/236_enology_mlf_schema_only.sql": "de8a399b995485b33987fb9d120e3ccd794cf53ea077fc6dbeb0859b3a9d49ce",
     "app/etna.py": "f6f3ed8479fd0ad269d0e8e307ca1752b02ba067c5b62c2759228793a397b969",
-    "app/static/display.js": "a2ebe38e3ec5a3063dc60ebf0819152e9c242e2d76d6859c2ae95015208864f7",
+    "app/static/display.js": "e85b9c47415fde6127a62fee147dd9cb690cd5f5a10a6c7292c3e380cb792f5b",
     "app/domains/cistern_reference.py": "03fe7a2d5b0c1bfd3bccf4fab586d619e94a672539ddefba0c3f742591af0cfd",
     "app/intake_scope.py": "561199739850382d8385ab2aee2b96cfee7f7baa53af18d52a26bc13f5321ee2",
     "app/static/assets/utilities.js": "0e81d7c6ae1ddc4ecae78b83839410ec9b1de6f4bcd3108d29adc9650e26b70a",
@@ -111,7 +111,7 @@
     "app/display_server.py": "19386f25415dc5b5d8bfd5dd734ad62d0beaf62490c567dcd9af658395b99b62",
     "app/domains/worker_vehicle_presence.py": "8d8a4c499fd4781b0d4940d453756c3d4e7a192379658e1e11bcff2aa08a00ea",
     "app/domains/communications_whatsapp_assistant.py": "12480a9e9e71907228bf3e085ae1811a822b8b8bf8a391fb333cd8b51c06c1ed",
-    "app/static/display-extra.css": "7e8ca8717145bbb1c98b583fc17bc13602e52ecfe70a7fcfcd23592ca3cc09f5"
+    "app/static/display-extra.css": "08d10fbc16113f53d2de0daef192aa9f17f3b7743ed5d393e7826c953cd6c307"
   },
   "migration_dispositions": [
     {
