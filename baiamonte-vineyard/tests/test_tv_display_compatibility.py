@@ -37,7 +37,14 @@ def test_tv_animation_and_overflow_work_are_throttled_for_embedded_browsers():
 
 def test_all_tv_pages_expand_their_primary_content_to_the_available_height():
     css = (STATIC / "display-extra.css").read_text(encoding="utf-8")
+    html = (STATIC / "display.html").read_text(encoding="utf-8")
+    assert ".camera-screen.active," in css
+    assert ".camera-screen>.camera-wall," in css
+    for screen in (3, 4, 12):
+        assert f'class="screen camera-screen" data-screen="{screen}"' in html
     for screen in range(12):
+        if screen in (3, 4):
+            continue
         if screen == 2:
             assert '.screen[data-screen="2"].active{display:flex' in css
         else:
