@@ -1,8 +1,8 @@
 {
   "manifest_schema": 1,
-  "release_id": "baiamonte-tv-weather-alert-fit-1.11.131",
-  "release_version": "1.11.131",
-  "reviewed_base_commit": "472d6ae462c8557b12ee316d3f45d0d8622342ce",
+  "release_id": "baiamonte-tv-camera-wall-fit-1.11.132",
+  "release_version": "1.11.132",
+  "reviewed_base_commit": "fe490c52dff54fa5326b490aed5fcbaf68c5130d",
   "expected_entrypoint": [
     "python3",
     "/entrypoint.py"
@@ -14,6 +14,7 @@
     "236_enology_mlf_schema_only.sql"
   ],
   "files": {
+    "app/static/display.html": "c8bd690b8ed2ad4e22af1f994fbca41c3fafa9316d1aa9c4636c2681a7721eda",
     "scripts/garage_tv_rotation.py": "56504766d2333d9b53173c05ca4e0aacfd76d79c82ead39a9c44b79d627b34e0",
     "app/planning_sync.py": "fbfe1e99828ef2c25f9922a4eae38a9c5552046e8f5a189d04cd2ffcd54880d7",
     "app/mcp_server.py": "2ef2d64a3be36bcfc31892bf53e09c56f79a247ab225366ee3defcb1e6611ea5",
@@ -48,9 +49,9 @@
     "db/migrations/232_mobile_intake_source_drafts.sql": "1fac17fcfd633432de592062dc7cc998db85767175aaf965257b3f2385e8ec26",
     "db/migrations/233_mobile_intake_result_upgrade.sql": "dff48185a6e3534f8d6d9f58ddbe058783982fda0a85d6970cbdd7a074ec87e5",
     "db/migrations/234_direct_mobile_sessions.sql": "c6520b208fff4a7fe0c8067fd1287ae5ee53e7bb9b89b6ff424dbb4747657cd6",
-    "config.yaml": "c07a5856f772ae00eddd78ea30e33392c5e9fe0e653d79dd9afe372fe5ee34b7",
+    "config.yaml": "2f434dae7c808ac33755527f9bfa4269bfedcbe431bdc038a9a5d216bbf4955e",
     "Dockerfile": "96cdf45df8764d463a3586a9ae381bf1240e91a09429a4c51e9e54b3b11edac2",
-    "CHANGELOG.md": "6283c505e42d867106905938367b175928a843ec08743a60f968f116fe8afe76",
+    "CHANGELOG.md": "e5333437eb3c3567d4394f2abaaaec40fc37c65e9e7eb51422d89084ac26cf49",
     "app/domains/enology_process.py": "393c647bde64716ad03394c3415ffa6e1f867aca9dff4b43d292b350d0e141b9",
     "app/domains/laffort_catalog.py": "cece5ac3c8358b071ba5fe5230e8e2a0c10cb40cd059ef07ac1b01726ffe5117",
     "app/static/assets/enology-process.js": "ba0089c19c984d5e584ee118fc5601611eb2321bd0d5f3b423c126a2a7a959b7",
@@ -111,7 +112,7 @@
     "app/display_server.py": "79063a5b0ef08ee954bda516a96c3961313bc740ac618a9ddfa85f1a190b8a62",
     "app/domains/worker_vehicle_presence.py": "8d8a4c499fd4781b0d4940d453756c3d4e7a192379658e1e11bcff2aa08a00ea",
     "app/domains/communications_whatsapp_assistant.py": "12480a9e9e71907228bf3e085ae1811a822b8b8bf8a391fb333cd8b51c06c1ed",
-    "app/static/display-extra.css": "6d2f266b53aeaedfdd1b707dc7f18837ad28a6c817012878b9b8a62de84a0379"
+    "app/static/display-extra.css": "a663a4148bc2519b9cb3d73345599f243c4773935abca9b05882677627b1e2f4"
   },
   "migration_dispositions": [
     {
