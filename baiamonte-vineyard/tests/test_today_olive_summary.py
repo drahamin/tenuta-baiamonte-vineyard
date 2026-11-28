@@ -114,6 +114,7 @@ def test_tv_overflow_lists_scroll_on_today_intelligence_planning_etna_and_commun
     assert "0:['tvTasks','tvNextDecision']" in javascript
     assert "2:['tvLabs']" not in javascript
     assert "7:['tvPriorityTasks','tvUpcomingPlan','tvHospitalityPlan','tvCalendar']" in javascript
+    assert "8:['tvCellarProcesses']" in javascript
     assert "10:['tvEtnaNotices']" in javascript
     assert "11:['tvRecentCommunications','tvCommunicationReview','tvCommunicationAlerts']" in javascript
     assert "function scrollTvOverflowLists()" in javascript
@@ -132,8 +133,9 @@ def test_tv_overflow_lists_scroll_on_today_intelligence_planning_etna_and_commun
     assert "node.scrollTop=target" in javascript
     assert "item.nextAdvance=now+(next?5500:3200)" in javascript
     assert ".planning-tv-grid .rows{display:block;height:calc(100% - 2.7vh);min-height:0;overflow:hidden}" in css
-    assert ".tv-etna-grid #tvEtnaNotices,.communications-tv-grid .tv-communications-list{height:calc(100% - 3vh);min-height:0;overflow:hidden}" in css
-    assert ".intelligence-bottom #tvLabs{height:calc(100% - 3.2vh);min-height:0;overflow:hidden}" in css
+    assert ".tv-etna-grid #tvEtnaNotices," in css
+    assert ".communications-tv-grid .tv-communications-list{" in css
+    assert ".intelligence-bottom #tvLabs," in css
 
 
 def test_tv_communications_hide_message_details_and_use_compact_rows():

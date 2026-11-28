@@ -1,8 +1,8 @@
 {
   "manifest_schema": 1,
-  "release_id": "baiamonte-tv-today-scale-1.11.133",
-  "release_version": "1.11.133",
-  "reviewed_base_commit": "26b11287978aae81def321a103c63aace1cba44f",
+  "release_id": "baiamonte-tv-wide-pages-1.11.134",
+  "release_version": "1.11.134",
+  "reviewed_base_commit": "1a6c8be65cf6187545589e602ca47d17e3def0e5",
   "expected_entrypoint": [
     "python3",
     "/entrypoint.py"
@@ -49,9 +49,9 @@
     "db/migrations/232_mobile_intake_source_drafts.sql": "1fac17fcfd633432de592062dc7cc998db85767175aaf965257b3f2385e8ec26",
     "db/migrations/233_mobile_intake_result_upgrade.sql": "dff48185a6e3534f8d6d9f58ddbe058783982fda0a85d6970cbdd7a074ec87e5",
     "db/migrations/234_direct_mobile_sessions.sql": "c6520b208fff4a7fe0c8067fd1287ae5ee53e7bb9b89b6ff424dbb4747657cd6",
-    "config.yaml": "823d40946d783962ba18a64dcb2b2530bc8b23e8695968e087900e053ae57a0f",
+    "config.yaml": "87fb2bbb91a46c88747f070053272eb9f3fe6762bad30ba9b5131cefa1997884",
     "Dockerfile": "96cdf45df8764d463a3586a9ae381bf1240e91a09429a4c51e9e54b3b11edac2",
-    "CHANGELOG.md": "ac7e6d3e208ac2a1eb8c77d0a62dcc9e1e0603f95901acde29eee53ddf79d3fe",
+    "CHANGELOG.md": "279cc487e4d563d677757d6905e841ddf0a5c1af3c687f8b59ae50c46cb838e5",
     "app/domains/enology_process.py": "393c647bde64716ad03394c3415ffa6e1f867aca9dff4b43d292b350d0e141b9",
     "app/domains/laffort_catalog.py": "cece5ac3c8358b071ba5fe5230e8e2a0c10cb40cd059ef07ac1b01726ffe5117",
     "app/static/assets/enology-process.js": "ba0089c19c984d5e584ee118fc5601611eb2321bd0d5f3b423c126a2a7a959b7",
@@ -93,7 +93,7 @@
     "app/mlf_schema.py": "246bd3a49c15503bc577606ce33bbfd5dcbd9f20d99b7163549991ad3068eabe",
     "db/migrations/236_enology_mlf_schema_only.sql": "de8a399b995485b33987fb9d120e3ccd794cf53ea077fc6dbeb0859b3a9d49ce",
     "app/etna.py": "f6f3ed8479fd0ad269d0e8e307ca1752b02ba067c5b62c2759228793a397b969",
-    "app/static/display.js": "6c43999ce63b68b7090f5d99ac0ac584956c5ae02a618873c928e53a9d0b99b0",
+    "app/static/display.js": "3c4cca06a6b4e7e1f1664b6ac904735cd770537c7b1ed582d18b0e9b66cb5cca",
     "app/domains/cistern_reference.py": "03fe7a2d5b0c1bfd3bccf4fab586d619e94a672539ddefba0c3f742591af0cfd",
     "app/intake_scope.py": "561199739850382d8385ab2aee2b96cfee7f7baa53af18d52a26bc13f5321ee2",
     "app/static/assets/utilities.js": "0e81d7c6ae1ddc4ecae78b83839410ec9b1de6f4bcd3108d29adc9650e26b70a",
@@ -112,7 +112,7 @@
     "app/display_server.py": "79063a5b0ef08ee954bda516a96c3961313bc740ac618a9ddfa85f1a190b8a62",
     "app/domains/worker_vehicle_presence.py": "8d8a4c499fd4781b0d4940d453756c3d4e7a192379658e1e11bcff2aa08a00ea",
     "app/domains/communications_whatsapp_assistant.py": "12480a9e9e71907228bf3e085ae1811a822b8b8bf8a391fb333cd8b51c06c1ed",
-    "app/static/display-extra.css": "ef1cfdca033741eb4a18fe8e33aa220be1433f31d9d64377b2d0bae4e6e3fa87"
+    "app/static/display-extra.css": "db10930b2e9b5baaa2c2504535d49802635adcfb1da721773da4cbaf9ba1dcfc"
   },
   "migration_dispositions": [
     {
