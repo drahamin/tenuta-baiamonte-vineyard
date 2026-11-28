@@ -111,7 +111,7 @@ def test_tv_lab_card_is_a_compact_decision_brief():
 def test_tv_overflow_lists_scroll_on_today_intelligence_planning_etna_and_communications():
     javascript = (ROOT / "app/static/display.js").read_text(encoding="utf-8")
     css = (ROOT / "app/static/display-extra.css").read_text(encoding="utf-8")
-    assert "0:['tvTasks']" in javascript
+    assert "0:['tvTasks','tvNextDecision']" in javascript
     assert "2:['tvLabs']" not in javascript
     assert "7:['tvPriorityTasks','tvUpcomingPlan','tvHospitalityPlan','tvCalendar']" in javascript
     assert "10:['tvEtnaNotices']" in javascript
