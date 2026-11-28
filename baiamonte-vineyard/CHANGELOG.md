@@ -1,3 +1,7 @@
+## 1.11.135
+
+- Fit the full Harvest projection card on 720p TV displays.
+
 ## 1.11.134
 
 - Scale text and labels throughout the wide TV rotation, give Intelligence a larger lower row, and keep long Cellar, Etna and Communications lists within their cards.
