@@ -616,6 +616,7 @@ def camera_snapshot(entity_id: str) -> Response:
                     and received is not None and received > retained[3]
                     and (retained_evidence["age_seconds"] or 0) > 86400
                     and content != retained[0]):
+                _camera_failures.pop(entity_id, None)
                 _camera_observations[entity_id] = (received, hashlib.sha256(content).hexdigest())
                 _camera_cache[entity_id] = (time.monotonic(), content, media_type, None)
                 return Response(content, media_type=media_type, headers={

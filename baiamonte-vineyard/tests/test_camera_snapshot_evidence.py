@@ -298,7 +298,7 @@ def test_tv_shows_stable_recent_event_preview_without_redating_or_overwriting_ev
     monkeypatch.setattr(display_server, 'runtime_option', lambda _k, default: default)
     monkeypatch.setattr(display_server, 'get_settings', lambda: SimpleNamespace(tv_camera_entities='camera.example'))
     monkeypatch.setattr(display_server, '_camera_cache', {})
-    monkeypatch.setattr(display_server, '_camera_failures', {})
+    monkeypatch.setattr(display_server, '_camera_failures', {'camera.example': (4, 0)})
     monkeypatch.setattr(display_server, '_camera_observations', {})
     monkeypatch.setattr(display_server, 'home_assistant_token', lambda: 'test')
     monkeypatch.setattr(display_server, '_home_assistant_capture_time', lambda *_: None)
@@ -312,6 +312,7 @@ def test_tv_shows_stable_recent_event_preview_without_redating_or_overwriting_ev
     display_server._remember_camera('camera.example', b'verified-pixels', old)
     response = display_server.camera_snapshot('camera.example')
     assert response.body == b'latest-event-preview'
+    assert 'camera.example' not in display_server._camera_failures
     assert response.headers['X-Baiamonte-Camera'] == 'latest-observed'
     assert response.headers['X-Baiamonte-Camera-Received-At'] == received
     assert 'X-Baiamonte-Camera-Captured-At' not in response.headers
