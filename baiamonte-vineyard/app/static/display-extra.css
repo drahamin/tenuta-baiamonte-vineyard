@@ -482,3 +482,10 @@ header{height:10vh;min-height:72px}main{height:81vh;padding-left:3.2vw;padding-r
 .tv-lab-sample p{display:flex;flex-wrap:wrap;gap:.13em .7em;margin:.22vh 0 0;color:var(--muted)}
 .tv-lab-sample p strong{white-space:nowrap;color:var(--cream)}
 .tv-lab-sample small{display:block;color:var(--muted);overflow-wrap:anywhere}
+
+@media(max-height:800px) and (min-width:1000px){
+  .screen[data-screen="2"]>.intelligence-bottom{
+    flex-basis:26vh;
+    grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,1fr);
+  }
+}

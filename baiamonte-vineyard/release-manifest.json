@@ -112,7 +112,8 @@
     "app/display_server.py": "79063a5b0ef08ee954bda516a96c3961313bc740ac618a9ddfa85f1a190b8a62",
     "app/domains/worker_vehicle_presence.py": "8d8a4c499fd4781b0d4940d453756c3d4e7a192379658e1e11bcff2aa08a00ea",
     "app/domains/communications_whatsapp_assistant.py": "12480a9e9e71907228bf3e085ae1811a822b8b8bf8a391fb333cd8b51c06c1ed",
-    "app/static/display-extra.css": "df3dd78541a0aa6bb349ce847d6268e1639ee75fb86b67fb82f835699c641122"
+    "app/static/display-extra.css": "8604387d41d489c84bcde45db99e2586d0201ddc4a6d3f24a7c9444de7f80979",
+    "app/static/assets/display-estate-default.css": "49cb10059cfbb3b9991f240fbde0b4db9bfb47c0883b3a02cbcb349dcf23dcc4"
   },
   "migration_dispositions": [
     {
