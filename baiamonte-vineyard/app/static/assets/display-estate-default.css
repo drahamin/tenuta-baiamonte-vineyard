@@ -4,7 +4,7 @@ html[data-page-set="estate-default"] body{
     radial-gradient(circle at 78% 8%,rgba(104,76,25,.24),transparent 30%),
     linear-gradient(145deg,#070707,#11100e 64%,#17130d);
 }
-html[data-page-set="estate-default"] header{
+html[data-page-set="estate-default"] body>header{
   border-bottom-color:rgba(212,175,55,.32);
   background:rgba(4,4,4,.88);
 }
