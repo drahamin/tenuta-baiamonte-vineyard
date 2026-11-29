@@ -37,6 +37,7 @@ JOIN (
 ) x
 JOIN seasons s ON s.estate_id=e.id AND s.vintage_year=2026
 JOIN wine_lots w ON w.season_id=s.id AND w.code='GRC-2026-01-T'
+WHERE 1=1
 ON DUPLICATE KEY UPDATE name=VALUES(name),container_type='demijohn',material='glass',
   capacity_l=54.00,location='Baiamonte Palmento',status='in_use',notes=VALUES(notes),active=1;
 
@@ -65,6 +66,7 @@ FROM (
   UNION ALL SELECT '23700000-0000-4000-8000-000000000023','DJ-GRC-T-03'
 ) x
 JOIN cellar_containers c ON c.code=x.code
+WHERE 1=1
 ON DUPLICATE KEY UPDATE manual_contents=VALUES(manual_contents),manual_volume_l=51.300,
   manual_stage=VALUES(manual_stage),manual_temp_c=NULL,manual_density_sg=NULL,manual_brix=NULL,
   manual_babo=NULL,manual_ph=NULL,manual_reading_at=VALUES(manual_reading_at),
@@ -144,6 +146,7 @@ SELECT '23700000-0000-4000-8000-000000000004',e.id,'PAL-NM-T-300',
        'Baiamonte Palmento','in_use',
        'Separate physical 300 L tank holding 200 L of the 2026 Nerello tail at 66.7% fill. Physical tank number, material and transfer date were not supplied.',1
 FROM estates e
+WHERE 1=1
 ON DUPLICATE KEY UPDATE name=VALUES(name),capacity_l=300.00,location=VALUES(location),status='in_use',notes=VALUES(notes),active=1;
 
 INSERT INTO wine_lots
