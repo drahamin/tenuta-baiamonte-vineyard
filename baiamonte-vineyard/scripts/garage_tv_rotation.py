@@ -14,6 +14,7 @@ HA_API = "http://supervisor/core/api"
 DUPLICATE_CAMERA = "camera.east_360"
 INSIDE_CAMERAS = {"camera.palmento", "camera.kitchen", "camera.garage"}
 BUILDING_CAMERAS = {"camera.fox_ally", "camera.bbq_grill_2", "camera.rear_gate_360"}
+SPACES_CAMERAS = ("camera.cisterna", "camera.solar_room", "camera.generator_room")
 
 
 def _page_cameras(options: dict, page: int) -> list[str]:
@@ -51,21 +52,46 @@ def inside_buildings_rotation_update(options: dict) -> dict:
     }
 
 
-def migrate_inside_buildings_rotation(data_dir: Path, options: dict) -> None:
-    """Apply the split before the TV API starts reading the saved settings."""
+def migrate_tv_camera_pages(data_dir: Path, options: dict) -> None:
+    """Apply camera assignments before the TV API starts reading saved settings."""
     runtime = data_dir / "runtime-options.json"
     try:
         overrides = json.loads(runtime.read_text()) if runtime.is_file() else {}
         if not isinstance(overrides, dict):
             raise ValueError("TV runtime options must be an object")
-        updates = inside_buildings_rotation_update({**options, **overrides})
+        saved = {**options, **overrides}
+        updates = inside_buildings_rotation_update(saved)
+        saved.update(updates)
+        marker = data_dir / "tv-spaces-v1.done"
+        spaces_added = (
+            not marker.exists()
+            and saved.get("tv_camera_pages_configured")
+            and saved.get("tv_camera_page_4_enabled")
+            and not saved.get("tv_camera_page_5_enabled")
+            and not _page_cameras(saved, 5)
+            and saved.get("tv_camera_page_5_name", "Spaces") == "Spaces"
+        )
+        if spaces_added:
+            existing_cameras = [camera for page in range(1, 5) for camera in _page_cameras(saved, page)]
+            updates.update({
+                "tv_camera_page_5_name": "Spaces",
+                "tv_camera_page_5_entities": ",".join(SPACES_CAMERAS),
+                "tv_camera_page_5_enabled": True,
+                "tv_camera_page_5_slots": len(SPACES_CAMERAS),
+                "tv_camera_page_5_featured": "camera.cisterna",
+                "tv_camera_entities": ",".join(dict.fromkeys([*existing_cameras, *SPACES_CAMERAS])),
+            })
         if not updates:
             return
         temp = runtime.with_name("runtime-options.tv-camera-pages.tmp")
         with os.fdopen(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as stream:
             json.dump({**overrides, **updates}, stream, indent=2, sort_keys=True)
         temp.replace(runtime)
-        print("TV camera rotation: split Main into Inside and Buildings.", flush=True)
+        if spaces_added:
+            marker.touch()
+            print("TV camera rotation: enabled Spaces with Cistern Internal featured.", flush=True)
+        if "tv_camera_page_3_name" in updates:
+            print("TV camera rotation: split Main into Inside and Buildings.", flush=True)
     except (OSError, ValueError) as exc:
         print(f"TV camera rotation could not be saved: {type(exc).__name__}.", flush=True)
 
@@ -74,7 +100,7 @@ def garage_rotation_update(options: dict, garage: str) -> dict | None:
     """Use a free Main slot or the East 360 slot already shown on another page."""
     if not options.get("tv_camera_pages_configured") or not options.get("tv_camera_page_3_enabled"):
         return None
-    pages = [_page_cameras(options, page) for page in (1, 2, 3, 4)]
+    pages = [_page_cameras(options, page) for page in range(1, 6)]
     if any(garage in ids and options.get(f"tv_camera_page_{index}_enabled")
            for index, ids in enumerate(pages, start=1)):
         return {}

@@ -1,6 +1,6 @@
 import json
 
-from scripts.garage_tv_rotation import garage_rotation_update, migrate_inside_buildings_rotation
+from scripts.garage_tv_rotation import garage_rotation_update, migrate_tv_camera_pages
 
 
 def options(main="camera.a,camera.b,camera.c,camera.d,camera.e,camera.east_360"):
@@ -56,7 +56,7 @@ def test_existing_main_rotation_splits_once_and_preserves_custom_settings(tmp_pa
     }
     runtime = tmp_path / "runtime-options.json"
     runtime.write_text(json.dumps(saved))
-    migrate_inside_buildings_rotation(tmp_path, {})
+    migrate_tv_camera_pages(tmp_path, {})
     result = json.loads(runtime.read_text())
     assert result["tv_camera_page_3_name"] == "Inside"
     assert result["tv_camera_page_3_entities"] == "camera.palmento,camera.kitchen,camera.garage"
@@ -65,7 +65,7 @@ def test_existing_main_rotation_splits_once_and_preserves_custom_settings(tmp_pa
     assert result["tv_camera_page_4_entities"] == "camera.fox_ally,camera.bbq_grill_2,camera.rear_gate_360"
     for key in ("tv_camera_page_1_entities", "tv_camera_page_2_entities", "tv_cycle_seconds"):
         assert result[key] == saved[key]
-    assert set(result["tv_camera_entities"].split(",")) == set(
+    assert set(result["tv_camera_entities"].split(",")) == {"camera.cisterna", "camera.solar_room", "camera.generator_room"} | set(
         ",".join(saved[key] for key in (
             "tv_camera_page_1_entities", "tv_camera_page_2_entities", "tv_camera_page_3_entities"
         )).split(",")
@@ -73,7 +73,7 @@ def test_existing_main_rotation_splits_once_and_preserves_custom_settings(tmp_pa
 
     result["tv_camera_page_4_name"] = "Outbuildings"
     runtime.write_text(json.dumps(result))
-    migrate_inside_buildings_rotation(tmp_path, {})
+    migrate_tv_camera_pages(tmp_path, {})
     assert json.loads(runtime.read_text()) == result
 
 
@@ -90,5 +90,34 @@ def test_existing_custom_fourth_page_is_preserved(tmp_path):
     }
     runtime = tmp_path / "runtime-options.json"
     runtime.write_text(json.dumps(saved))
-    migrate_inside_buildings_rotation(tmp_path, {})
+    migrate_tv_camera_pages(tmp_path, {})
     assert json.loads(runtime.read_text()) == saved
+
+
+def test_spaces_features_cistern_and_preserves_existing_camera_pages(tmp_path):
+    saved = {
+        "tv_camera_pages_configured": True,
+        "tv_camera_page_3_name": "Inside",
+        "tv_camera_page_3_enabled": True,
+        "tv_camera_page_3_entities": "camera.kitchen,camera.cisterna,camera.solar_room",
+        "tv_camera_page_4_name": "Buildings",
+        "tv_camera_page_4_entities": "camera.fox_ally",
+        "tv_camera_page_4_enabled": True,
+    }
+    runtime = tmp_path / "runtime-options.json"
+    runtime.write_text(json.dumps(saved))
+    migrate_tv_camera_pages(tmp_path, {})
+    result = json.loads(runtime.read_text())
+    assert all(result[key] == value for key, value in saved.items())
+    assert result["tv_camera_page_5_name"] == "Spaces"
+    assert result["tv_camera_page_5_enabled"] is True
+    assert result["tv_camera_page_5_slots"] == 3
+    assert result["tv_camera_page_5_entities"] == "camera.cisterna,camera.solar_room,camera.generator_room"
+    assert result["tv_camera_page_5_featured"] == "camera.cisterna"
+    assert result["tv_camera_entities"].split(",").count("camera.cisterna") == 1
+
+    result["tv_camera_page_5_enabled"] = False
+    result["tv_camera_page_5_entities"] = ""
+    runtime.write_text(json.dumps(result))
+    migrate_tv_camera_pages(tmp_path, {})
+    assert json.loads(runtime.read_text()) == result

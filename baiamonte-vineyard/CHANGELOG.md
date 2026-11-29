@@ -1,3 +1,7 @@
+## 1.11.144
+
+- Add the Spaces camera page with Cistern Internal featured alongside Solar Room and Generator Room.
+
 ## 1.11.143
 
 - Let TV administrators set one to six camera slots per page and choose the larger view when three cameras are shown. Six-camera pages retain the equal-sized grid.
