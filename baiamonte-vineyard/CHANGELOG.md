@@ -1,3 +1,7 @@
+## 1.11.140
+
+- Correct the MariaDB migration grammar for the separate Palmento vessel records discovered during the 1.11.139 live rollout; no cellar data was changed by the failed migration attempt.
+
 ## 1.11.139
 
 - Record the three Grecanico demijohns as separate 95%-full physical vessels at Baiamonte Palmento instead of one 275 L aggregate.
