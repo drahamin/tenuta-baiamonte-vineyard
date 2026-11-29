@@ -495,3 +495,36 @@ header{height:10vh;min-height:72px}main{height:81vh;padding-left:3.2vw;padding-r
     grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,1fr);
   }
 }
+
+/* Etna keeps the camera visible while grouping each official feed by purpose. */
+.tv-etna-grid{
+  grid-template-columns:minmax(0,1.55fr) minmax(0,1fr) minmax(0,1.05fr);
+  grid-template-rows:minmax(0,1fr) auto;
+  grid-template-areas:"camera notices advisory" "camera seismic seismic";
+}
+.tv-etna-grid>.tv-etna-camera{grid-area:camera}
+.tv-etna-grid>.tv-etna-notices{grid-area:notices}
+.tv-etna-grid>.tv-etna-advisory-card{grid-area:advisory}
+.tv-etna-grid>.tv-etna-seismic{grid-area:seismic}
+.tv-etna-camera img{object-fit:contain}
+.tv-etna-grid #tvEtnaNotices .row{grid-template-columns:minmax(0,1fr);gap:.2em}
+.tv-etna-grid #tvEtnaNotices .row time{white-space:normal}
+#tvEtnaSeismicEvents{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.65vw}
+#tvEtnaSeismicEvents>.empty{grid-column:1/-1}
+.tv-etna-quake{min-width:0;padding:.5vh .7vw;border:1px solid var(--line);border-radius:9px}
+.tv-etna-quake strong,.tv-etna-quake b,.tv-etna-quake small{display:block}
+.tv-etna-quake strong{color:var(--gold);font-size:clamp(14px,1.28vw,48px)}
+.tv-etna-quake b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:clamp(10px,.85vw,32px)}
+.tv-etna-quake small{color:var(--muted);font-size:clamp(9px,.68vw,26px)}
+.tv-etna-advisory-card .tv-etna-advisory p{font-size:clamp(9px,.76vw,28px)}
+.tv-etna-advisory-card #tvEtnaMetrics{gap:.55vh .55vw}
+.tv-etna-advisory-card #tvEtnaMetrics>div{padding:.65vh .55vw}
+.tv-etna-advisory-card #tvEtnaMetrics strong{white-space:normal}
+@media (min-width:1600px) and (min-height:960px) and (min-aspect-ratio:16/10){
+  .tv-etna-hero{grid-template-columns:clamp(130px,10vw,350px) minmax(0,1fr)}
+  .tv-etna-hero .tv-etna-copy h2{font-size:clamp(30px,2.55vw,98px)}
+  .tv-etna-hero .tv-etna-copy p{font-size:clamp(15px,1.05vw,40px)}
+  .tv-etna-hero .tv-etna-copy small{font-size:clamp(12px,.75vw,28px)}
+  .tv-etna-grid>.card{padding:1.3vh 1vw}
+}
+.tv-etna-camera img{display:block}

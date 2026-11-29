@@ -150,6 +150,9 @@ test('TV Etna communication fallback uses the controlling notice date',()=>{
   const element=id=>{if(!elements.has(id))elements.set(id,{dataset:{},classList:{add(){},remove(){}},closest(){return{classList:{add(){},remove(){}}}}});return elements.get(id)};
   const context=vm.createContext({$:element,displayTimeZone:'Europe/Rome',esc:String,fmt:String,row:()=>'',replaceTvOverflowList(){}});
   vm.runInContext(display.slice(display.indexOf('function renderEtnaDisplay(e){'),display.indexOf('\nfunction render(d){')),context);
-  context.renderEtnaDisplay({activity:{active:true,label:'Active volcanic event notice',vona_controls:false,since:'2026-10-12T02:03:57Z',source:{sent_at:'2026-11-03T18:02:02Z'}},current_vona:{issued_at:'2026-10-01T00:00:00Z'}});
+  context.renderEtnaDisplay({activity:{active:true,label:'Active volcanic event notice',vona_controls:false,since:'2026-10-12T02:03:57Z',source:{sent_at:'2026-11-03T18:02:02Z'}},current_vona:{issued_at:'2026-10-01T00:00:00Z',aviation_colour_code:'GREEN'},ash_advisory:{current:false,status:'concluded',no_ash_expected_12h:true},seismic_events:[{magnitude:2.1,place:'Etna',time:'2026-11-01T09:00:00Z',depth_km:4}]});
+  assert.match(element('tvEtnaMetrics').innerHTML,/GREEN/);
+  assert.doesNotMatch(element('tvEtnaMetrics').innerHTML,/No ash expected/);
+  assert.match(element('tvEtnaSeismicEvents').innerHTML,/M2\.1/);
   assert.ok(element('tvEtnaDetail').textContent.includes(new Date('2026-11-03T18:02:02Z').toLocaleString([],{timeZone:'Europe/Rome'})));
 });
