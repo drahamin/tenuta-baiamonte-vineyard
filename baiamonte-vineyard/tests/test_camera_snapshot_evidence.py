@@ -368,3 +368,13 @@ def test_event_receipt_is_separate_from_capture_evidence_and_only_recent_events_
     attrs['snapshot_source'] = 'disk_cache:push_event'
     attrs['snapshot_available'] = False
     assert display_server._home_assistant_received_time('camera.example', 'test') is None
+
+
+def test_security_managed_snapshots_do_not_start_a_second_capture_worker(monkeypatch, tmp_path):
+    setup_proxy(monkeypatch, tmp_path, [])
+    state={'state':'idle','attributes':{'snapshot_refresh_managed':True}}
+    monkeypatch.setattr(intelligence,'_ha_get',lambda _:state)
+    monkeypatch.setattr(intelligence,'_ha_post',lambda *_a:(_ for _ in ()).throw(AssertionError('Security owns capture')))
+    monkeypatch.setattr(intelligence,'home_assistant_camera_snapshot',lambda *_a,**_k:{'fresh':False,'cached':True})
+    assert intelligence.refresh_camera_snapshot_cache()['capture_requested'] is False
+    assert (tmp_path/'camera.example.attempt').exists()

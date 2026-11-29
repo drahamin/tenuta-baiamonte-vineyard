@@ -1,3 +1,7 @@
+## 1.11.141
+
+- Defer automatic still captures to Security when its full-inventory snapshot-maintenance worker is running. Keep TV caching and legacy capture fallback without duplicate camera sessions.
+
 ## 1.11.140
 
 - Correct the MariaDB migration grammar for the separate Palmento vessel records discovered during the 1.11.139 live rollout; no cellar data was changed by the failed migration attempt.
