@@ -209,13 +209,15 @@ function setCameraPages(pages=[]){
     wallIds=['entranceCameraWall','vineyardCameraWall','additionalCameraWall','buildingsCameraWall'];
   cameraScreens.forEach((screenId,index)=>{
     const config=pages[index]||{},cameras=config.cameras||[],enabled=config.enabled!==false&&cameras.length>0,
+      featured=cameras.length===3?cameras.find(camera=>camera.entity_id===config.featured_camera):null,
+      ordered=featured?[featured,...cameras.filter(camera=>camera!==featured)]:cameras,
       page=document.querySelector(`.screen[data-screen="${screenId}"]`),
       button=document.querySelector(`[data-go="${screenId}"]`),
       title=$(`cameraPage${index+1}Title`),name=String(config.name||names[index]);
     if(page)page.hidden=!enabled;
     if(button){button.hidden=!enabled;button.textContent=name.replace(/\s+cameras?$/i,'')||`Cameras ${index+1}`}
     if(title)title.textContent=name;
-    renderCameraWall(wallIds[index],cameras,name.toLowerCase());
+    renderCameraWall(wallIds[index],ordered,name.toLowerCase());
     if(!enabled&&screen===screenId)show(0);
   });
 }

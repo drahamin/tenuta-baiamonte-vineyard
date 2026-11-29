@@ -1,3 +1,7 @@
+## 1.11.143
+
+- Let TV administrators set one to six camera slots per page and choose the larger view when three cameras are shown. Six-camera pages retain the equal-sized grid.
+
 ## 1.11.142
 
 - Split the Baiamonte Main camera group into Inside and Buildings.
