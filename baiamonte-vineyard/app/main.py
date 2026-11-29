@@ -179,6 +179,11 @@ TV_CONFIG_FIELDS: dict[str, tuple[str, Any, Any]] = {
     "tv_camera_page_2_name": ("str", None, None), "tv_camera_page_2_entities": ("str", None, None), "tv_camera_page_2_enabled": ("bool", None, None),
     "tv_camera_page_3_name": ("str", None, None), "tv_camera_page_3_entities": ("str", None, None), "tv_camera_page_3_enabled": ("bool", None, None),
     "tv_camera_page_4_name": ("str", None, None), "tv_camera_page_4_entities": ("str", None, None), "tv_camera_page_4_enabled": ("bool", None, None),
+    **{
+        f"tv_camera_page_{index}_{field}": rule
+        for index in range(1, 5)
+        for field, rule in (("slots", ("int", 0, 6)), ("featured", ("str", None, None)))
+    },
     "tv_ais_url": ("str", None, None), "tv_map_brightness_percent": ("int", 60, 180),
     "tv_weather_zoom_level": ("int", 0, 6), "tv_adsb_zoom_level": ("int", -6, 20),
     "tv_ais_zoom_level": ("int", -6, 20), "tv_adsb_target_size_percent": ("int", 30, 180),
@@ -1360,7 +1365,7 @@ def update_tv_config(payload: dict[str, Any]) -> dict[str, Any]:
         saved = _read_addon_options()
         defaults = get_settings()
         for index in range(1, 5):
-            for field in ("name", "entities", "enabled"):
+            for field in ("name", "entities", "enabled", "slots", "featured"):
                 key = f"tv_camera_page_{index}_{field}"
                 payload.setdefault(key, saved.get(key, getattr(defaults, key)))
         payload["tv_camera_pages_configured"] = True
@@ -1381,6 +1386,19 @@ def update_tv_config(payload: dict[str, Any]) -> dict[str, Any]:
             invalid_ids = [entity_id for entity_id in configured_ids if not entity_id.startswith("camera.")]
             if invalid_ids:
                 raise HTTPException(422, f"Camera page {index} contains an invalid Home Assistant camera")
+            slots_key = f"tv_camera_page_{index}_slots"
+            try:
+                slots = int(payload[slots_key])
+            except (TypeError, ValueError) as error:
+                raise HTTPException(422, f"Camera page {index} slots must be a number from 1 to 6") from error
+            if not 0 <= slots <= 6:
+                raise HTTPException(422, f"Camera page {index} slots must be a number from 1 to 6")
+            payload[slots_key] = slots
+            if slots and len(configured_ids) > slots:
+                raise HTTPException(422, f"Camera page {index} has {slots} slots and {len(configured_ids)} cameras selected")
+            featured_key = f"tv_camera_page_{index}_featured"
+            featured = str(payload[featured_key] or "").strip()
+            payload[featured_key] = featured if featured in configured_ids else ""
             payload[f"tv_camera_page_{index}_entities"] = ",".join(configured_ids)
             for entity_id in configured_ids:
                 entity_id = entity_id.strip()

@@ -13,7 +13,9 @@ def test_admin_configures_four_independent_camera_pages():
         assert f'name="tv_camera_page_{page}_name"' in html
         assert f'name="tv_camera_page_{page}_entities"' in html
         assert f'name="tv_camera_page_{page}_enabled"' in html
-    assert "Each TV camera page can show up to six cameras" in javascript
+        assert f'name="tv_camera_page_{page}_slots"' in html
+        assert f'name="tv_camera_page_{page}_featured"' in html
+    assert "This page has ${slots.value} camera slots" in javascript
     assert 'payload["tv_camera_pages_configured"] = True' in backend
     assert "can contain no more than six cameras" in backend
 
@@ -35,6 +37,9 @@ def test_tv_display_supports_inside_and_buildings_camera_pages():
 def test_admin_saves_fourth_page_and_keeps_it_when_an_older_form_saves(monkeypatch):
     from contextlib import nullcontext
 
+    import pytest
+    from fastapi import HTTPException
+
     from app import main
 
     saved = {"tv_camera_pages_configured": True, "tv_camera_page_3_entities": "camera.kitchen"}
@@ -49,6 +54,8 @@ def test_admin_saves_fourth_page_and_keeps_it_when_an_older_form_saves(monkeypat
         "tv_camera_page_4_name": "Buildings",
         "tv_camera_page_4_entities": "camera.bbq_grill_2, camera.fox_ally, camera.fox_ally",
         "tv_camera_page_4_enabled": True,
+        "tv_camera_page_4_slots": 3,
+        "tv_camera_page_4_featured": "camera.fox_ally",
     })
     main.update_tv_config({"tv_camera_page_3_name": "Inside cameras"})
     values = main.get_tv_config(main.get_settings())["values"]
@@ -57,3 +64,15 @@ def test_admin_saves_fourth_page_and_keeps_it_when_an_older_form_saves(monkeypat
     assert values["tv_camera_page_4_enabled"] is True
     assert values["tv_camera_page_4_entities"] == "camera.bbq_grill_2,camera.fox_ally"
     assert values["tv_camera_entities"] == "camera.kitchen,camera.bbq_grill_2,camera.fox_ally"
+
+    assert values["tv_camera_page_4_slots"] == 3
+    assert values["tv_camera_page_4_featured"] == "camera.fox_ally"
+
+    with pytest.raises(HTTPException, match="1 slots and 2 cameras"):
+        main.update_tv_config({"tv_camera_page_4_slots": 1})
+
+    main.update_tv_config({
+        "tv_camera_page_4_slots": 1,
+        "tv_camera_page_4_entities": "camera.bbq_grill_2",
+    })
+    assert main.get_tv_config(main.get_settings())["values"]["tv_camera_page_4_featured"] == ""
