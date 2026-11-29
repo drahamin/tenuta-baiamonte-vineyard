@@ -1,8 +1,8 @@
 {
   "manifest_schema": 1,
-  "release_id": "baiamonte-cellar-physical-vessels-1.11.140",
-  "release_version": "1.11.140",
-  "reviewed_base_commit": "b584b853d0d578450a796ad3dbc88e933a0f3bf9",
+  "release_id": "baiamonte-cellar-tanks-first-1.11.141",
+  "release_version": "1.11.141",
+  "reviewed_base_commit": "5e523b53f94eb7c3968e72325ec6ef325f1d4113",
   "expected_entrypoint": [
     "python3",
     "/entrypoint.py"
@@ -35,7 +35,7 @@
     "app/domains/payroll.py": "c04fa42f4b0342f6cf19ca4db099467889e69a113ea07ec2a122f9ea03cd38e8",
     "app/domains/payroll_admin_routes.py": "80aa5540240caa5167cb5f24543a97a744a15211478a12dea657b7d75dcc76f3",
     "app/static/app.js": "86c600ee6a01e3a42b80e06873b4e531beda16612969ca45138c99af8e16d641",
-    "app/static/index.html": "dbf2602170abf8733cafcd4fb4f8cc8ec8cb6a7feb4ea2c971748d940227c08d",
+    "app/static/index.html": "8630967e8583e233b91a437b334df4d43c643c3a43e6a9ac0104cdf3797f5ee7",
     "app/static/assets/cellar.js": "efe46bba2572555a9ec3ffb8cd464c38ce89ecbc1072b890123c8efc35c10163",
     "app/static/control-center.css": "f169bb0e83cd92d81d35338170fee8f3238e97dc0c6600c3d9cbb34b55d538cc",
     "app/static/assets/olives-planning.js": "42c1280fd31cc1eef020f11a2afedc530b665c371295a02f2e368c5cf2c7f829",
@@ -53,9 +53,9 @@
     "db/migrations/232_mobile_intake_source_drafts.sql": "1fac17fcfd633432de592062dc7cc998db85767175aaf965257b3f2385e8ec26",
     "db/migrations/233_mobile_intake_result_upgrade.sql": "dff48185a6e3534f8d6d9f58ddbe058783982fda0a85d6970cbdd7a074ec87e5",
     "db/migrations/234_direct_mobile_sessions.sql": "c6520b208fff4a7fe0c8067fd1287ae5ee53e7bb9b89b6ff424dbb4747657cd6",
-    "config.yaml": "0957822d3f6d58598262d915dec2080e1fd710b1fe712e1dfb2b0aa2021ddb51",
+    "config.yaml": "56cae0541bb564e1a202b97398cc317488cb1102082f6150020290a758d0bb3b",
     "Dockerfile": "96cdf45df8764d463a3586a9ae381bf1240e91a09429a4c51e9e54b3b11edac2",
-    "CHANGELOG.md": "8a6fd44dbbd497c7760cd20ed2d916694eed2870bbe14ed2cf544627412cc415",
+    "CHANGELOG.md": "13de3033fe4fc52bc62b3fa14c897eadf923ce8cebd22bac2775b130dd791356",
     "app/domains/enology_process.py": "393c647bde64716ad03394c3415ffa6e1f867aca9dff4b43d292b350d0e141b9",
     "app/domains/laffort_catalog.py": "cece5ac3c8358b071ba5fe5230e8e2a0c10cb40cd059ef07ac1b01726ffe5117",
     "app/static/assets/enology-process.js": "ba0089c19c984d5e584ee118fc5601611eb2321bd0d5f3b423c126a2a7a959b7",
