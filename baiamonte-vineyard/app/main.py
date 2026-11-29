@@ -179,9 +179,10 @@ TV_CONFIG_FIELDS: dict[str, tuple[str, Any, Any]] = {
     "tv_camera_page_2_name": ("str", None, None), "tv_camera_page_2_entities": ("str", None, None), "tv_camera_page_2_enabled": ("bool", None, None),
     "tv_camera_page_3_name": ("str", None, None), "tv_camera_page_3_entities": ("str", None, None), "tv_camera_page_3_enabled": ("bool", None, None),
     "tv_camera_page_4_name": ("str", None, None), "tv_camera_page_4_entities": ("str", None, None), "tv_camera_page_4_enabled": ("bool", None, None),
+    "tv_camera_page_5_name": ("str", None, None), "tv_camera_page_5_entities": ("str", None, None), "tv_camera_page_5_enabled": ("bool", None, None),
     **{
         f"tv_camera_page_{index}_{field}": rule
-        for index in range(1, 5)
+        for index in range(1, 6)
         for field, rule in (("slots", ("int", 0, 6)), ("featured", ("str", None, None)))
     },
     "tv_ais_url": ("str", None, None), "tv_map_brightness_percent": ("int", 60, 180),
@@ -1336,6 +1337,8 @@ def get_tv_config(settings: Settings = Depends(get_settings)) -> dict[str, Any]:
             "tv_camera_page_3_enabled": False,
             "tv_camera_page_4_entities": "",
             "tv_camera_page_4_enabled": False,
+            "tv_camera_page_5_entities": "",
+            "tv_camera_page_5_enabled": False,
         })
     return json_ready({
         "values": values,
@@ -1364,13 +1367,13 @@ def update_tv_config(payload: dict[str, Any]) -> dict[str, Any]:
     if page_fields_present:
         saved = _read_addon_options()
         defaults = get_settings()
-        for index in range(1, 5):
+        for index in range(1, 6):
             for field in ("name", "entities", "enabled", "slots", "featured"):
                 key = f"tv_camera_page_{index}_{field}"
                 payload.setdefault(key, saved.get(key, getattr(defaults, key)))
         payload["tv_camera_pages_configured"] = True
         page_entities = []
-        for index in range(1, 5):
+        for index in range(1, 6):
             name = str(payload.get(f"tv_camera_page_{index}_name") or "").strip()
             if not name:
                 raise HTTPException(422, f"Camera page {index} needs a name")

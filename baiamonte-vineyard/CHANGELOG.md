@@ -1,7 +1,11 @@
-## 1.11.144
+## 1.11.145
 
 - Defer automatic camera captures to Security while its full-inventory snapshot maintenance worker is running; retain cache reads and the legacy capture fallback.
-- Preserve the current TV camera-slot controls, Inside/Buildings pages and cellar views.
+- Preserve current TV camera-slot controls and Spaces, Inside and Buildings pages.
+
+## 1.11.144
+
+- Add the Spaces camera page with Cistern Internal featured alongside Solar Room and Generator Room.
 
 ## 1.11.143
 

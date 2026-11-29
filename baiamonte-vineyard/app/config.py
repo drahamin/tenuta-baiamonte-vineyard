@@ -123,6 +123,11 @@ class Settings(BaseSettings):
     tv_camera_page_4_enabled: bool = False
     tv_camera_page_4_slots: int = 0
     tv_camera_page_4_featured: str = ""
+    tv_camera_page_5_name: str = "Spaces"
+    tv_camera_page_5_entities: str = ""
+    tv_camera_page_5_enabled: bool = False
+    tv_camera_page_5_slots: int = 0
+    tv_camera_page_5_featured: str = ""
     tv_adsb_url: str = "http://192.168.0.10:8998"
     tv_ais_url: str = "http://192.168.0.10:8999"
     tv_map_brightness_percent: int = 125

@@ -4,12 +4,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_admin_configures_four_independent_camera_pages():
+def test_admin_configures_five_independent_camera_pages():
     html = (ROOT / "app/static/index.html").read_text(encoding="utf-8")
     javascript = (ROOT / "app/static/app.js").read_text(encoding="utf-8")
     backend = (ROOT / "app/main.py").read_text(encoding="utf-8")
-    assert html.count('data-tv-camera-page="') == 4
-    for page in range(1, 5):
+    assert html.count('data-tv-camera-page="') == 5
+    for page in range(1, 6):
         assert f'name="tv_camera_page_{page}_name"' in html
         assert f'name="tv_camera_page_{page}_entities"' in html
         assert f'name="tv_camera_page_{page}_enabled"' in html
@@ -20,7 +20,7 @@ def test_admin_configures_four_independent_camera_pages():
     assert "can contain no more than six cameras" in backend
 
 
-def test_tv_display_supports_inside_and_buildings_camera_pages():
+def test_tv_display_supports_inside_buildings_and_spaces_camera_pages():
     html = (ROOT / "app/static/display.html").read_text(encoding="utf-8")
     javascript = (ROOT / "app/static/display.js").read_text(encoding="utf-8")
     display_data = (ROOT / "app/display_data.py").read_text(encoding="utf-8")
@@ -28,10 +28,12 @@ def test_tv_display_supports_inside_and_buildings_camera_pages():
     assert 'id="additionalCameraWall"' in html
     assert 'data-screen="13"' in html
     assert 'id="buildingsCameraWall"' in html
-    assert "cameraScreens=[3,4,12,13]" in javascript
+    assert 'data-screen="14"' in html
+    assert 'id="spacesCameraWall"' in html
+    assert "cameraScreens=[3,4,12,13,14]" in javascript
     assert "function setCameraPages" in javascript
     assert '"camera_pages": camera_pages' in display_data
-    assert "range(1, 5)" in display_data
+    assert "range(1, 6)" in display_data
 
 
 def test_admin_saves_fourth_page_and_keeps_it_when_an_older_form_saves(monkeypatch):

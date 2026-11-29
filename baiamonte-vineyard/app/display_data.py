@@ -291,7 +291,7 @@ def _load_home_assistant_display_data() -> dict[str, Any]:
             list(dict.fromkeys(value.strip() for value in str(runtime_option(
                 f"tv_camera_page_{index}_entities", getattr(settings, f"tv_camera_page_{index}_entities")
             )).split(",") if value.strip().startswith("camera.")))[:6]
-            for index in range(1, 5)
+            for index in range(1, 6)
         ]
     else:
         page_ids = [
@@ -299,8 +299,9 @@ def _load_home_assistant_display_data() -> dict[str, Any]:
             [entity_id for entity_id in camera_ids if not is_access_camera(entity_id, str(((state_map.get(entity_id) or {}).get("attributes") or {}).get("friendly_name") or ""))][:6],
             [],
             [],
+            [],
         ]
-    default_names = ("Entrance cameras", "Vineyard cameras", "Inside", "Buildings")
+    default_names = ("Entrance cameras", "Vineyard cameras", "Inside", "Buildings", "Spaces")
     camera_pages = []
     for index, ids in enumerate(page_ids, start=1):
         enabled_fallback = True if index == 1 else settings.tv_vineyard_camera_page_enabled if index == 2 else getattr(settings, f"tv_camera_page_{index}_enabled")

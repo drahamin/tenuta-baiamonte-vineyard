@@ -43,7 +43,7 @@ def test_estate_default_preserves_live_weather_traffic_cameras_and_remote_contro
     assert 'traffic-app/adsb/?tv=map&amp;weather=1&amp;zoom=2' in markup
     assert 'id="weatherRadarFrame"' in markup
     assert "setCameraPages(displayCameraPages(d))" in script
-    assert "const order=[0,7,1,2,8,3,4,12,13,9,10,5,6,11]" in script
+    assert "const order=[0,7,1,2,8,3,4,12,13,14,9,10,5,6,11]" in script
     assert "return d.camera_pages||[" in script
     assert "refreshTraffic('adsb')" in script
     assert "refreshTraffic('ais')" in script

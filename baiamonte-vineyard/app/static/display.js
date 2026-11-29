@@ -7,14 +7,14 @@ function tvWeatherMotion(condition,wind){const scene=weatherScene(condition,wind
 function vesselType(type,stage){const physical=String(type||'').toLowerCase(),value=`${physical} ${stage||''}`.toLowerCase();if(/demijohn|demijon|damigiana|carboy/.test(physical))return'demijohn';if(/barrel|barrique|tonneau|oak/.test(physical))return'barrel';if(/amphora|anfora|clay/.test(physical))return'amphora';if(/press|receiv/.test(physical))return'press';if(/bin|crate|harvest/.test(physical))return'bin';if(/ferment/.test(physical))return'fermenter';if(/age|aging|maturation/.test(physical))return'aging';if(/other|custom|unknown/.test(physical))return'other';if(physical)return'tank';if(/press/.test(value))return'press';if(/ferment/.test(value))return'fermenter';if(/age|aging|maturation|settling/.test(value))return'aging';return'tank'}
 function cellarStageClass(stage){const value=String(stage||'').toLowerCase();if(/ferment|macerat/.test(value))return'fermenting';if(/age|aging|matur|elevage/.test(value))return'aging';if(/sett|clarif|rack|stabil/.test(value))return'settling';if(/transfer|press|pump|fill|drain/.test(value))return'transfer';return'resting'}
 const tvPreferenceKey='baiamonte-tv-controls';function loadTvPreferences(){try{return JSON.parse(localStorage.getItem(tvPreferenceKey)||'{}')}catch(_error){return{}}}function saveTvPreferences(){try{localStorage.setItem(tvPreferenceKey,JSON.stringify(tvPreferences))}catch(_error){}}
-let tvPreferences=loadTvPreferences(),screen=0,paused=false,timer,refreshTimer,cycleSeconds=25,refreshSeconds=120,cameraRefreshSeconds=300,configuredCycleSeconds=25,configuredMapBrightness=125,displayTimeZone='Europe/Rome',year=Number(new Intl.DateTimeFormat('en',{year:'numeric',timeZone:displayTimeZone}).format(new Date())),refreshInFlight=false,pendingDisplayData=null,cameraRefreshInFlight=false,remoteFeedbackTimer,lastRemoteAction='',lastRemoteAt=0,todayMarkerPulse=0;const remoteKeysDown=new Set(),cameraScreens=[3,4,12,13],cameraPageNext={3:0,4:0,12:0,13:0},cameraFailureState=new Map(),configuredMapZoom={adsb:0,ais:0,weather:2},mapZoomOverride={adsb:null,ais:null,weather:null};
+let tvPreferences=loadTvPreferences(),screen=0,paused=false,timer,refreshTimer,cycleSeconds=25,refreshSeconds=120,cameraRefreshSeconds=300,configuredCycleSeconds=25,configuredMapBrightness=125,displayTimeZone='Europe/Rome',year=Number(new Intl.DateTimeFormat('en',{year:'numeric',timeZone:displayTimeZone}).format(new Date())),refreshInFlight=false,pendingDisplayData=null,cameraRefreshInFlight=false,remoteFeedbackTimer,lastRemoteAction='',lastRemoteAt=0,todayMarkerPulse=0;const remoteKeysDown=new Set(),cameraScreens=[3,4,12,13,14],cameraPageNext={3:0,4:0,12:0,13:0,14:0},cameraFailureState=new Map(),configuredMapZoom={adsb:0,ais:0,weather:2},mapZoomOverride={adsb:null,ais:null,weather:null};
 const tvPageSet=document.documentElement.dataset.pageSet==='estate-default'?'estate-default':'original';
 function applyTvPageSet(){
   const badge=$('tvPageSetBadge');if(badge)badge.textContent=tvPageSet==='estate-default'?'ESTATE DEFAULT':'ORIGINAL';
   if(tvPageSet!=='estate-default')return;
-  const order=[0,7,1,2,8,3,4,12,13,9,10,5,6,11],main=document.querySelector('main'),nav=document.querySelector('nav');
+  const order=[0,7,1,2,8,3,4,12,13,14,9,10,5,6,11],main=document.querySelector('main'),nav=document.querySelector('nav');
   order.forEach(id=>{const page=document.querySelector(`.screen[data-screen="${id}"]`),button=document.querySelector(`nav [data-go="${id}"]`);if(page)main.appendChild(page);if(button)nav.appendChild(button)});
-  const names={0:'Estate now',7:'Work',1:'Vintage',2:'Field pressure',8:'Cellar',3:'Cameras 1',4:'Cameras 2',12:'Inside',13:'Buildings',9:'Weather',10:'Etna',5:'ADS-B',6:'AIS',11:'Updates'};
+  const names={0:'Estate now',7:'Work',1:'Vintage',2:'Field pressure',8:'Cellar',3:'Cameras 1',4:'Cameras 2',12:'Inside',13:'Buildings',14:'Spaces',9:'Weather',10:'Etna',5:'ADS-B',6:'AIS',11:'Updates'};
   Object.entries(names).forEach(([id,name])=>{const button=document.querySelector(`nav [data-go="${id}"]`);if(button)button.textContent=name});
 }
 applyTvPageSet();
@@ -205,8 +205,8 @@ function renderCameraWall(wallId,cameras,emptyLabel){
 }
 function setLowPowerCameraPages(){if(document.documentElement.dataset.lowPower!=='true')return;document.documentElement.dataset.cameraMode='scheduled-cache'}
 function setCameraPages(pages=[]){
-  const names=['Entrance cameras','Vineyard cameras','Inside','Buildings'],
-    wallIds=['entranceCameraWall','vineyardCameraWall','additionalCameraWall','buildingsCameraWall'];
+  const names=['Entrance cameras','Vineyard cameras','Inside','Buildings','Spaces'],
+    wallIds=['entranceCameraWall','vineyardCameraWall','additionalCameraWall','buildingsCameraWall','spacesCameraWall'];
   cameraScreens.forEach((screenId,index)=>{
     const config=pages[index]||{},cameras=config.cameras||[],enabled=config.enabled!==false&&cameras.length>0,
       featured=cameras.length===3?cameras.find(camera=>camera.entity_id===config.featured_camera):null,
