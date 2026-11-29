@@ -1,3 +1,7 @@
+## 1.11.146
+
+- Defer automatic camera captures to Security while its full-inventory snapshot maintenance worker is running; retain cache reads and the legacy capture fallback.
+
 ## 1.11.145
 
 - Fit all 15 display tabs at 1080p by giving wider labels more room.

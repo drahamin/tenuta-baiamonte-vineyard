@@ -1611,7 +1611,8 @@ def _refresh_camera_snapshot_cache() -> dict[str, Any]:
         # Round-robin maintenance owns at most one bounded still. A proxy GET
         # alone cannot refresh a days-old event. Leave user streams and
         # unreachable/unknown devices alone; failed captures retry hourly.
-        if (age is None or age >= 24 * 3600) and retry_due and state.get("state") == "idle":
+        if ((age is None or age >= 24 * 3600) and retry_due and state.get("state") == "idle"
+                and (state.get("attributes") or {}).get("snapshot_refresh_managed") is not True):
             capture_attempt.touch(exist_ok=True)
             capture_requested = True
             try:

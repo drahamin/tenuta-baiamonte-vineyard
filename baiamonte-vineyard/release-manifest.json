@@ -1,8 +1,8 @@
 {
   "manifest_schema": 1,
-  "release_id": "baiamonte-tv-camera-nav-fit-1.11.145",
-  "release_version": "1.11.145",
-  "reviewed_base_commit": "b85bb05a516f459146c42933a245785d210a7475",
+  "release_id": "baiamonte-snapshot-maintenance-owner-1.11.146",
+  "release_version": "1.11.146",
+  "reviewed_base_commit": "723e9b8cccc74e1cb1f08072c7c123c9fe68de4b",
   "expected_entrypoint": [
     "python3",
     "/entrypoint.py"
@@ -28,7 +28,7 @@
     "app/domains/cellar.py": "3c5d3f62846e3dc553b4eb759e8a2622eafba9e09c23187e9c33ec7a6ec6e263",
     "app/domains/cellar_routes.py": "f0911b3c6a2eee85f60bf8e140821240bc6eea61a75b263fc12dba296df286c8",
     "app/display_gateway.py": "2bb19175a820242bc99d348bc14083f02f850d435681d5cda211795cfe00d7a4",
-    "app/intelligence.py": "5762fd4facbf6bcda454c4b34e2bdcbeb206f5fac5b61a73121363be7d0aeaf9",
+    "app/intelligence.py": "c99abd49d5f10e7d234c58cb30bba54fcd84be6287797ce27be61e21b2b92d8d",
     "app/main.py": "028cbf6ef766f3e1c2382bac5069eeca2ada197405530f814ae93b40da6027c9",
     "app/fattureincloud.py": "aad92fd175252c2fb48a6630118dd58aa757c269fc15dc6786637ccad4708be5",
     "app/domains/finance_source_routes.py": "3c767d11a7d659c02be18acba8bf11291db03f3edcf9cbe3b067ed28ccd903db",
@@ -53,9 +53,9 @@
     "db/migrations/232_mobile_intake_source_drafts.sql": "1fac17fcfd633432de592062dc7cc998db85767175aaf965257b3f2385e8ec26",
     "db/migrations/233_mobile_intake_result_upgrade.sql": "dff48185a6e3534f8d6d9f58ddbe058783982fda0a85d6970cbdd7a074ec87e5",
     "db/migrations/234_direct_mobile_sessions.sql": "c6520b208fff4a7fe0c8067fd1287ae5ee53e7bb9b89b6ff424dbb4747657cd6",
-    "config.yaml": "cdbf1aa9620a25bfe30b841795c25e42333468eaf91fa99877a67e68dc30133d",
+    "config.yaml": "94135cfdedbe5d4d24b1e6f6aa70f1d88d5c87f0457019d8adde501449d55000",
     "Dockerfile": "96cdf45df8764d463a3586a9ae381bf1240e91a09429a4c51e9e54b3b11edac2",
-    "CHANGELOG.md": "76a846bdcbbe474e19946feb67751ecafe8c77d725516473a2943b0e29d3897a",
+    "CHANGELOG.md": "1e1e9b3fae7431c32c7d643e90a7f128fe929c3d64ff0c0a7399ed01fa828807",
     "app/domains/enology_process.py": "393c647bde64716ad03394c3415ffa6e1f867aca9dff4b43d292b350d0e141b9",
     "app/domains/laffort_catalog.py": "cece5ac3c8358b071ba5fe5230e8e2a0c10cb40cd059ef07ac1b01726ffe5117",
     "app/static/assets/enology-process.js": "ba0089c19c984d5e584ee118fc5601611eb2321bd0d5f3b423c126a2a7a959b7",
