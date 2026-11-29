@@ -93,7 +93,7 @@ class PowerRecoveryAndAiCostTests(unittest.TestCase):
         self.assertIn('resolve_condition_alert("ai_service")', intelligence)
         self.assertIn("integration_name='openai-api'", intelligence)
         self.assertIn("'api_request','processed'", intelligence)
-        self.assertIn('"recovered": True', intelligence)
+        self.assertIn('"recovered": recovering', intelligence)
         self.assertIn('"ai_service": "AI service & API quota"', main)
 
     def test_today_error_tooltip_is_bounded_and_routes_to_recovery(self):
