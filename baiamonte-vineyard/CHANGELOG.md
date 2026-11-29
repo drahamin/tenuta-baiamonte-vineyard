@@ -1,6 +1,10 @@
-## 1.11.141
+## 1.11.142
 
 - Defer automatic still captures to Security when its full-inventory snapshot-maintenance worker is running. Keep TV caching and legacy capture fallback without duplicate camera sessions.
+
+## 1.11.141
+
+- Move Production capability below the tank cards in Cellar.
 
 ## 1.11.140
 
