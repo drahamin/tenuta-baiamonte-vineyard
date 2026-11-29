@@ -116,3 +116,12 @@ for(const changes of [false,true])test(`in-flight source transition requeues onl
  const pending=fn();if(changes)tile.dataset.cameraSourceVersion='main';await fn();release();await pending;
  assert.equal(timers.length,changes?1:0);if(changes){await timers[0]();assert.deepEqual(calls,['full','main']);assert.equal(image.dataset.loadedSourceVersion,'main')}
 });
+
+test('pending derived preview retains prior image and schedules bounded quick retries',async()=>{
+ const tile={dataset:{camera:'camera.doorbell',cameraSourceVersion:'new:main'},querySelector:()=>({textContent:''}),classList:{add:()=>{},remove:()=>{}}},image={dataset:{objectUrl:'blob:old',loadedSourceVersion:'old'},closest:()=>tile},timers=[];
+ const context={displayTimeZone:'Europe/Rome',screen:3,cameraRefreshSeconds:300,cameraFailureState:new Map(),AbortController,setTimeout:(fn,ms)=>{timers.push(ms);return 1},clearTimeout:()=>{},URL:{revokeObjectURL:()=>{throw Error('must retain image')}},fetch:async()=>({ok:false,status:503,headers:{get:()=> 'pending'}})};
+ const load=vm.runInNewContext(source.slice(start,end)+';loadCameraTile',context);
+ await load(image,3);assert.equal(image.dataset.loadedSourceVersion,'old');assert.equal(image.dataset.objectUrl,'blob:old');assert.ok(timers.includes(1100));
+ const failure=context.cameraFailureState.get('camera.doorbell');assert.equal(failure.failures,1);assert.ok(failure.retryAt-Date.now()<=1000);
+ failure.failures=3;failure.retryAt=0;timers.length=0;await load(image,3);assert.ok(!timers.includes(1100));
+});

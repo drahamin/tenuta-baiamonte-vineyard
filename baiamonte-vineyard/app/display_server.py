@@ -21,7 +21,7 @@ from .display_data import display_payload
 from .config import addon_version, get_settings, runtime_option
 from .db import close_connection_pool
 from .ha_auth import home_assistant_token
-from .domains.camera_preview import main_doorbell_preview
+from .domains.camera_preview import PreviewBusy, main_doorbell_preview
 from .domains.camera_snapshot_evidence import saved_snapshot_evidence, snapshot_evidence, write_saved_snapshot, source_capture_value
 from .intelligence import CISTERN_SNAPSHOT_PATH, VINEYARD_VISUAL_SNAPSHOT_PATH
 
@@ -531,7 +531,11 @@ def camera_snapshot(entity_id: str, view: str | None = None) -> Response:
         raise HTTPException(400, "Unsupported camera view")
     response = _camera_snapshot(entity_id)
     if view == "main":
-        image = main_doorbell_preview(response.body, entity_id)
+        try:
+            image = main_doorbell_preview(response.body, entity_id)
+        except PreviewBusy:
+            raise HTTPException(503, "Main camera preview is being prepared",
+                                headers={"Retry-After": "1", "X-Baiamonte-Camera-View": "pending"})
         if image is not None:
             headers = {key: value for key, value in response.headers.items()
                        if key.casefold() not in {"content-length", "content-type"}}

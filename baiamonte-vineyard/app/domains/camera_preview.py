@@ -7,6 +7,10 @@ from time import monotonic
 
 from PIL import Image
 
+class PreviewBusy(Exception):
+    """A cold transform must be retried instead of serving the composite."""
+
+
 _preview_lock = Lock()
 _preview_cache: OrderedDict[str, tuple[bytes, bytes | None]] = OrderedDict()
 _next_transform_at = 0.0
@@ -19,7 +23,7 @@ def main_doorbell_preview(content: bytes, entity_id: str = '') -> bytes | None:
         return None
     digest = sha256(content).digest()
     if not _preview_lock.acquire(timeout=2):
-        return None
+        raise PreviewBusy()
     try:
         cached = _preview_cache.get(entity_id)
         if cached and cached[0] == digest:
@@ -27,7 +31,7 @@ def main_doorbell_preview(content: bytes, entity_id: str = '') -> bytes | None:
             return cached[1]
         now = monotonic()
         if now < _next_transform_at:
-            return None
+            raise PreviewBusy()
         _next_transform_at = now + 1.0
         image = _main_doorbell_crop(content)
         _preview_cache[entity_id] = (digest, image)
