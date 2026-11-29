@@ -1,3 +1,8 @@
+## 1.11.137
+
+- Show the upper/main lens on dual-doorbell TV tiles instead of the two-image composite.
+- Keep the full source image and capture-time evidence unchanged; derive the selected display view only when requested.
+
 ## 1.11.136
 
 - Show battery charge, measured power and estimated discharge runtime on TV Today.

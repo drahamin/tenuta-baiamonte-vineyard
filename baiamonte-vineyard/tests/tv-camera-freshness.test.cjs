@@ -88,3 +88,40 @@ test('retained picture immediately reflects offline state and changed details',(
  assert.equal(wall.tiles[0].image,image);assert.equal(image.src,'blob:retained');assert.equal(tile.classes.has('unavailable'),true);assert.match(tile.status.textContent,/CAMERA UNAVAILABLE/);assert.match(tile.status.textContent,/BATTERY 80%/);
  draw('main',[camera],'Main');assert.equal(tile.classes.has('unavailable'),false);assert.doesNotMatch(tile.status.textContent,/UNAVAILABLE/);
 });
+
+test('selected main doorbell view requests a derived image without changing other camera requests',async()=>{
+ const urls=[],tile={dataset:{camera:'camera.doorbell',cameraView:'main'},querySelector:()=>({textContent:''}),classList:{add:()=>{},remove:()=>{}}},image={dataset:{},closest:()=>tile};
+ const context={displayTimeZone:'Europe/Rome',screen:3,cameraRefreshSeconds:300,cameraFailureState:new Map(),AbortController,setTimeout:()=>1,clearTimeout:()=>{},URL:{createObjectURL:()=> 'blob:test',revokeObjectURL:()=>{}},fetch:async url=>{urls.push(url);return{ok:true,headers:{get:()=>null},blob:async()=>({})}}};
+ const load=vm.runInNewContext(source.slice(start,end)+';loadCameraTile',context);
+ await load(image,3);assert.match(urls[0],/\&view=main$/);
+ tile.dataset.camera='camera.other';tile.dataset.cameraView='';await load(image,3);assert.doesNotMatch(urls[1],/view=/);
+ assert.equal(image.dataset.responseCapturedAt,'');
+});
+
+test('identifying a dual doorbell changes its source version immediately',()=>{
+ const {wall,draw}=wallHarness(),camera={entity_id:'camera.doorbell',name:'Doorbell',snapshot_source:'event',snapshot_updated_at:'same'};
+ draw('entrance',[camera],'Entrance');const tile=wall.tiles[0],version=tile.dataset.cameraSourceVersion;
+ tile.image.dataset.objectUrl='blob:full';tile.image.src='blob:full';
+ draw('entrance',[{...camera,model:'T8214'}],'Entrance');
+ assert.equal(wall.tiles[0],tile);assert.equal(tile.image.src,'blob:full');
+ assert.equal(tile.dataset.cameraView,'main');assert.notEqual(tile.dataset.cameraSourceVersion,version);
+ assert.match(tile.dataset.cameraSourceVersion,/:main$/);
+});
+
+for(const changes of [false,true])test(`in-flight source transition requeues only changed requests: ${changes}`,async()=>{
+ const tile={dataset:{cameraSourceVersion:'full'}},image={dataset:{},closest:()=>tile},timers=[],calls=[];let release;
+ const context={screen:12,cameraScreens:[12],cameraRefreshInFlight:false,cameraPageNext:{12:0},cameraRefreshSeconds:300,document:{querySelectorAll:()=>[image]},Date,setTimeout:fn=>timers.push(fn)};
+ context.loadCameraTile=async()=>{const version=tile.dataset.cameraSourceVersion;calls.push(version);if(calls.length===1)await new Promise(resolve=>release=resolve);image.dataset.objectUrl='blob:x';image.dataset.refreshedAt=String(Date.now());image.dataset.loadedSourceVersion=version};
+ const fn=vm.runInNewContext(source.slice(source.indexOf('async function refreshCameras('),source.indexOf('function trafficTime('))+';refreshCameras',context);
+ const pending=fn();if(changes)tile.dataset.cameraSourceVersion='main';await fn();release();await pending;
+ assert.equal(timers.length,changes?1:0);if(changes){await timers[0]();assert.deepEqual(calls,['full','main']);assert.equal(image.dataset.loadedSourceVersion,'main')}
+});
+
+test('pending derived preview retains prior image and schedules bounded quick retries',async()=>{
+ const tile={dataset:{camera:'camera.doorbell',cameraSourceVersion:'new:main'},querySelector:()=>({textContent:''}),classList:{add:()=>{},remove:()=>{}}},image={dataset:{objectUrl:'blob:old',loadedSourceVersion:'old'},closest:()=>tile},timers=[];
+ const context={displayTimeZone:'Europe/Rome',screen:3,cameraRefreshSeconds:300,cameraFailureState:new Map(),AbortController,setTimeout:(fn,ms)=>{timers.push(ms);return 1},clearTimeout:()=>{},URL:{revokeObjectURL:()=>{throw Error('must retain image')}},fetch:async()=>({ok:false,status:503,headers:{get:()=> 'pending'}})};
+ const load=vm.runInNewContext(source.slice(start,end)+';loadCameraTile',context);
+ await load(image,3);assert.equal(image.dataset.loadedSourceVersion,'old');assert.equal(image.dataset.objectUrl,'blob:old');assert.ok(timers.includes(1100));
+ const failure=context.cameraFailureState.get('camera.doorbell');assert.equal(failure.failures,1);assert.ok(failure.retryAt-Date.now()<=1000);
+ failure.failures=3;failure.retryAt=0;timers.length=0;await load(image,3);assert.ok(!timers.includes(1100));
+});
