@@ -491,29 +491,106 @@ function renderSocial(){
 async function loadSocial(showResult=false,refresh=false){const button=$('socialRefresh');if(button){button.disabled=true;button.textContent='Checking…'}try{state.social=await api(`api/v1/social${refresh?'?refresh=true':''}`);renderSocial();if(showResult){const connected=[state.social.facebook?.live_connected&&'Facebook',state.social.instagram?.live_connected&&'Instagram'].filter(Boolean);toast(connected.length?`${connected.join(' and ')} checked live`:state.social.cache?.refresh_error||'Social connections need attention')}}catch(error){toast(error.message)}finally{if(button){button.disabled=false;button.textContent='Refresh posts'}}}
 function bindSocial(){if($('socialRefresh'))$('socialRefresh').onclick=()=>loadSocial(true,true);bindSocialAudience();for(const [id,path] of [['facebookCompose','facebook'],['instagramCompose','instagram']]){const form=$(id);if(!form)continue;form.onsubmit=async event=>{event.preventDefault();const button=event.submitter,data=new FormData(form),file=data.get('file');button.disabled=true;button.textContent='Publishing…';try{if(file?.size){data.set('channel',path);data.set('caption',String(data.get(path==='facebook'?'message':'caption')||''));await formApi('api/v1/social/photo',data)}else{if(path==='instagram'&&!String(data.get('image_url')||'').trim())throw new Error('Choose a photo or enter a public image URL');data.delete('file');await api(`api/v1/social/${path}`,{method:'POST',body:JSON.stringify(Object.fromEntries(data))})}form.reset();toast(`${path==='facebook'?'Facebook':'Instagram'} post published`);await loadSocial(false,true)}catch(error){toast(error.message)}finally{button.disabled=false;button.textContent=`Publish to ${path==='facebook'?'Facebook':'Instagram'}`}}}}
 function updateTvRangeLabels(form){for(const name of ['tv_map_brightness_percent','tv_adsb_zoom_level','tv_ais_zoom_level','tv_weather_zoom_level','tv_adsb_target_size_percent','tv_ais_target_size_percent']){const input=form.elements[name],output=document.querySelector(`[data-output="${name}"]`);if(!input||!output)continue;const value=Number(input.value);output.textContent=name.includes('percent')?`${input.value}%`:name.includes('adsb')||name.includes('ais')?(value>0?`Zoom in +${value}`:value<0?`Zoom out ${value}`:'Fit'):input.value}}
-function renderTvCameraSelector(page,query=''){
-  const form=$('tvConfigForm'),index=page?.dataset.tvCameraPage,node=page?.querySelector('[data-tv-camera-selector]'),field=form?.elements[`tv_camera_page_${index}_entities`],count=page?.querySelector('[data-tv-camera-count]');
+function tvCameraIds(field){
+  return [...new Set(field.value.split(',').map(value=>value.trim()).filter(Boolean))];
+}
+function updateTvCameraLayout(page,selected,cameras,featuredValue){
+  const slots=page.querySelector('[data-tv-camera-slots]'),featured=page.querySelector('[data-tv-camera-featured]');
+  if(!slots.value)slots.value=String(Math.min(6,selected.length||6));
+  const saved=featuredValue??featured.value;
+  const names=new Map(cameras.map(camera=>[camera.entity_id,camera.name]));
+  featured.replaceChildren(new Option('First selected', ''),...selected.map(id=>new Option(names.get(id)||id,id)));
+  featured.value=selected.includes(saved)?saved:'';
+  page.querySelector('[data-tv-camera-featured-label]').hidden=selected.length!==3;
+}
+function renderTvCameraSelector(page,query='',featuredValue){
+  const form=$('tvConfigForm'),index=page.dataset.tvCameraPage,node=page.querySelector('[data-tv-camera-selector]'),
+    field=form?.elements[`tv_camera_page_${index}_entities`],count=page.querySelector('[data-tv-camera-count]'),
+    slots=page.querySelector('[data-tv-camera-slots]');
   if(!form||!node||!field)return;
-  const selected=new Set(String(field.value||'').split(',').map(value=>value.trim()).filter(Boolean));
-  const cameras=state.tvConfig?.available_cameras||[];
+  const selected=new Set(tvCameraIds(field)),cameras=state.tvConfig?.available_cameras||[];
   const searchText=value=>String(value||'').toLowerCase().replace(/[_\s]+/g,' ').trim();
   const needle=searchText(query);
   const shown=cameras.filter(camera=>!needle||[camera.name,camera.home_assistant_name,camera.entity_id].some(value=>searchText(value).includes(needle)));
-  const updateCount=()=>{if(count)count.textContent=`${selected.size} selected · ${needle?`${shown.length} of `:''}${cameras.length} cameras`};
+  const updateCount=()=>{if(count)count.textContent=`${selected.size}/${slots.value} selected · ${needle?`${shown.length} of `:''}${cameras.length} cameras`};
   node.classList.toggle('empty',!shown.length);
   node.innerHTML=shown.length?shown.map(camera=>`<label><input type="checkbox" value="${esc(camera.entity_id)}" ${selected.has(camera.entity_id)?'checked':''}><span><b>${esc(camera.name||camera.entity_id)}</b><small>${esc(camera.entity_id)} · ${camera.available?'available':'unavailable'}${camera.recommended?' · recommended':''}</small></span></label>`).join(''):(cameras.length?'No matching Home Assistant cameras.':'Home Assistant returned no cameras.');
   node.querySelectorAll('input').forEach(input=>input.onchange=()=>{
-    if(input.checked&&selected.size>=6){input.checked=false;toast('Each TV camera page can show up to six cameras');return}
+    if(input.checked&&selected.size>=Number(slots.value)){
+      input.checked=false;
+      toast(`This page has ${slots.value} camera slots. Increase the slot count or remove a camera.`);
+      return;
+    }
     if(input.checked)selected.add(input.value);else selected.delete(input.value);
     field.value=[...selected].join(',');
+    updateTvCameraLayout(page,[...selected],cameras);
     updateCount();
   });
   if(needle)node.scrollTop=0;
+  updateTvCameraLayout(page,[...selected],cameras,featuredValue);
   updateCount();
 }
-function renderTvCameraSelectors(){document.querySelectorAll('[data-tv-camera-page]').forEach(page=>renderTvCameraSelector(page,page.querySelector('[data-tv-camera-search]')?.value))}
-function bindTvConfig(){const form=$('tvConfigForm');if(!form)return;const markChanged=()=>{$('tvConfigStatus').textContent='Unsaved changes · press Save changes when ready.'};form.addEventListener('change',markChanged);form.querySelectorAll('input[type=range]').forEach(input=>input.oninput=()=>{updateTvRangeLabels(form);markChanged()});form.querySelectorAll('[data-tv-map-preset]').forEach(button=>button.onclick=()=>{const value={fit:0,local:6,close:14}[button.dataset.tvMapPreset]??0;form.elements.tv_adsb_zoom_level.value=value;form.elements.tv_ais_zoom_level.value=value;updateTvRangeLabels(form);$('tvConfigStatus').textContent=`${button.textContent} selected · press Save changes to apply.`});form.querySelectorAll('[data-tv-camera-page]').forEach(page=>{const search=page.querySelector('[data-tv-camera-search]');if(search)search.oninput=()=>renderTvCameraSelector(page,search.value);page.querySelector('[data-tv-camera-available]')?.addEventListener('click',()=>{const index=page.dataset.tvCameraPage;form.elements[`tv_camera_page_${index}_entities`].value=(state.tvConfig?.available_cameras||[]).filter(camera=>camera.available).slice(0,6).map(camera=>camera.entity_id).join(',');renderTvCameraSelector(page,search?.value);markChanged()});page.querySelector('[data-tv-camera-clear]')?.addEventListener('click',()=>{const index=page.dataset.tvCameraPage;form.elements[`tv_camera_page_${index}_entities`].value='';renderTvCameraSelector(page,search?.value);markChanged()})});form.onsubmit=async event=>{event.preventDefault();const button=event.submitter,payload={};for(const [name] of Object.entries(TV_FIELDS_FOR_FORM)){const field=form.elements[name];if(!field)continue;payload[name]=field.type==='checkbox'?field.checked:field.type==='number'||field.type==='range'?Number(field.value):field.value}payload.tv_display_assignments=Object.fromEntries([...form.querySelectorAll('[data-tv-display-assignment]')].map(select=>[select.dataset.tvDisplayAssignment,select.value]));button.disabled=true;$('tvConfigStatus').textContent='Saving…';try{state.tvConfig=await api('api/v1/admin/tv-config',{method:'PUT',body:JSON.stringify(payload)});renderTvConfig();toast('TV display settings saved')}catch(error){$('tvConfigStatus').textContent=error.message;toast(error.message)}finally{button.disabled=false}};if($('tvConfigReload'))$('tvConfigReload').onclick=loadTvConfig}
-const TV_FIELDS_FOR_FORM={tv_time_zone:1,tv_cycle_seconds:1,tv_refresh_seconds:1,tv_camera_entities:1,tv_camera_page_1_name:1,tv_camera_page_1_entities:1,tv_camera_page_1_enabled:1,tv_camera_page_2_name:1,tv_camera_page_2_entities:1,tv_camera_page_2_enabled:1,tv_camera_page_3_name:1,tv_camera_page_3_entities:1,tv_camera_page_3_enabled:1,tv_adsb_url:1,tv_ais_url:1,tv_map_brightness_percent:1,tv_weather_zoom_level:1,tv_adsb_zoom_level:1,tv_ais_zoom_level:1,tv_adsb_target_size_percent:1,tv_ais_target_size_percent:1,tv_theme:1,tv_controls_enabled:1,tv_home_airport_enabled:1,tv_home_airport_icao:1,etna_enabled:1,etna_refresh_minutes:1,etna_webcam_codes:1};
+function renderTvCameraSelectors(values={}){
+  document.querySelectorAll('[data-tv-camera-page]').forEach(page=>renderTvCameraSelector(
+    page,page.querySelector('[data-tv-camera-search]').value,values[`tv_camera_page_${page.dataset.tvCameraPage}_featured`]
+  ));
+}
+function bindTvCameraPage(page,form,markChanged){
+  const search=page.querySelector('[data-tv-camera-search]'),slots=page.querySelector('[data-tv-camera-slots]'),
+    field=form.elements[`tv_camera_page_${page.dataset.tvCameraPage}_entities`];
+  const render=()=>renderTvCameraSelector(page,search.value);
+  search.oninput=render;
+  slots.onchange=()=>{
+    const selected=tvCameraIds(field),limit=Number(slots.value),removed=selected.length-limit;
+    if(removed>0){
+      field.value=selected.slice(0,limit).join(',');
+      toast(`Removed ${removed} ${removed===1?'camera':'cameras'} from this draft.`);
+    }
+    render();
+  };
+  page.querySelector('[data-tv-camera-available]').onclick=()=>{
+    const selected=tvCameraIds(field),available=(state.tvConfig?.available_cameras||[]).filter(camera=>camera.available).map(camera=>camera.entity_id);
+    field.value=[...new Set([...selected,...available])].slice(0,Number(slots.value)).join(',');
+    render();
+    markChanged();
+  };
+  page.querySelector('[data-tv-camera-clear]').onclick=()=>{field.value='';render();markChanged()};
+}
+function bindTvConfig(){
+  const form=$('tvConfigForm');if(!form)return;
+  const markChanged=()=>{$('tvConfigStatus').textContent='Unsaved changes · press Save changes when ready.'};
+  form.addEventListener('change',markChanged);
+  form.querySelectorAll('input[type=range]').forEach(input=>input.oninput=()=>{updateTvRangeLabels(form);markChanged()});
+  form.querySelectorAll('[data-tv-map-preset]').forEach(button=>button.onclick=()=>{
+    const value={fit:0,local:6,close:14}[button.dataset.tvMapPreset]??0;
+    form.elements.tv_adsb_zoom_level.value=value;
+    form.elements.tv_ais_zoom_level.value=value;
+    updateTvRangeLabels(form);
+    markChanged();
+  });
+  form.querySelectorAll('[data-tv-camera-page]').forEach(page=>bindTvCameraPage(page,form,markChanged));
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const button=event.submitter,payload={};
+    for(const name of TV_FIELDS_FOR_FORM){
+      const field=form.elements[name];if(!field)continue;
+      payload[name]=field.type==='checkbox'?field.checked:field.type==='number'||field.type==='range'?Number(field.value):field.value;
+    }
+    for(const field of form.querySelectorAll('[data-tv-camera-slots],[data-tv-camera-featured]')){
+      payload[field.name]=field.matches('[data-tv-camera-slots]')?Number(field.value):field.value;
+    }
+    payload.tv_display_assignments=Object.fromEntries([...form.querySelectorAll('[data-tv-display-assignment]')].map(select=>[select.dataset.tvDisplayAssignment,select.value]));
+    button.disabled=true;$('tvConfigStatus').textContent='Saving…';
+    try{
+      const saved=await api('api/v1/admin/tv-config',{method:'PUT',body:JSON.stringify(payload)});
+      state.tvConfig={...state.tvConfig,...saved};
+      renderTvConfig();toast('TV display settings saved');
+    }catch(error){$('tvConfigStatus').textContent=error.message;toast(error.message)}
+    finally{button.disabled=false}
+  };
+  if($('tvConfigReload'))$('tvConfigReload').onclick=loadTvConfig;
+}
+const TV_FIELDS_FOR_FORM=['tv_time_zone', 'tv_cycle_seconds', 'tv_refresh_seconds', 'tv_camera_entities', 'tv_camera_page_1_name', 'tv_camera_page_1_entities', 'tv_camera_page_1_enabled', 'tv_camera_page_2_name', 'tv_camera_page_2_entities', 'tv_camera_page_2_enabled', 'tv_camera_page_3_name', 'tv_camera_page_3_entities', 'tv_camera_page_3_enabled', 'tv_camera_page_4_name', 'tv_camera_page_4_entities', 'tv_camera_page_4_enabled', 'tv_adsb_url', 'tv_ais_url', 'tv_map_brightness_percent', 'tv_weather_zoom_level', 'tv_adsb_zoom_level', 'tv_ais_zoom_level', 'tv_adsb_target_size_percent', 'tv_ais_target_size_percent', 'tv_theme', 'tv_controls_enabled', 'tv_home_airport_enabled', 'tv_home_airport_icao', 'etna_enabled', 'etna_refresh_minutes', 'etna_webcam_codes'];
 function intakeFinanceAmount(fields={},facts=[]){const direct=['expense_amount_eur','other_cost_eur','work_amount','total_amount','amount_eur','amount','gross_total'].map(key=>fields?.[key]).find(value=>value!==null&&value!==undefined&&value!==''&&Number.isFinite(Number(value)));if(direct!==undefined)return Number(direct);const workFact=(facts||[]).find(fact=>fact&&typeof fact==='object'&&!/(?:acconto|deposit|rimanenza|balance)/i.test(String(fact.description||fact.label||''))&&[fact.amount_eur,fact.amount].some(value=>value!==null&&value!==undefined&&value!==''&&Number.isFinite(Number(value))));return workFact?Number(workFact.amount_eur??workFact.amount):null}
 function intakeFinanceDescription(fields={},facts=[],item={}){const fact=(facts||[]).find(value=>value&&typeof value==='object'&&(value.work||value.description));return String(fields.description||fields.category||fields.work||fact?.work||fact?.description||item.ai_summary||item.message_text||'Contractor service').trim()}
 function intakeSourceDate(item={},fields={}){for(const value of [fields.work_date,fields.expense_date,fields.transaction_date,fields.record_date,fields.date]){const match=String(value||'').match(/^\d{4}-\d{2}-\d{2}/);if(match)return match[0]}const received=String(item.received_at||'').slice(0,10),relative=String(fields.source_date_text||fields.date_reference||fields.date||'').toLocaleLowerCase();if(received&&/(?:sabato|saturday)/.test(relative)){const date=new Date(`${received}T12:00:00`),days=(date.getDay()+1)%7||7;date.setDate(date.getDate()-days);return date.toISOString().slice(0,10)}return received||today()}

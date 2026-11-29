@@ -1,6 +1,16 @@
+## 1.11.144
+
+- Defer automatic camera captures to Security while its full-inventory snapshot maintenance worker is running; retain cache reads and the legacy capture fallback.
+- Preserve the current TV camera-slot controls, Inside/Buildings pages and cellar views.
+
+## 1.11.143
+
+- Let TV administrators set one to six camera slots per page and choose the larger view when three cameras are shown. Six-camera pages retain the equal-sized grid.
+
 ## 1.11.142
 
-- Defer automatic still captures to Security when its full-inventory snapshot-maintenance worker is running. Keep TV caching and legacy capture fallback without duplicate camera sessions.
+- Split the Baiamonte Main camera group into Inside and Buildings.
+- Add a configurable fourth TV camera page and honor saved camera groups in both TV page sets.
 
 ## 1.11.141
 

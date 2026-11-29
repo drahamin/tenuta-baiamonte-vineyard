@@ -7,14 +7,14 @@ function tvWeatherMotion(condition,wind){const scene=weatherScene(condition,wind
 function vesselType(type,stage){const physical=String(type||'').toLowerCase(),value=`${physical} ${stage||''}`.toLowerCase();if(/demijohn|demijon|damigiana|carboy/.test(physical))return'demijohn';if(/barrel|barrique|tonneau|oak/.test(physical))return'barrel';if(/amphora|anfora|clay/.test(physical))return'amphora';if(/press|receiv/.test(physical))return'press';if(/bin|crate|harvest/.test(physical))return'bin';if(/ferment/.test(physical))return'fermenter';if(/age|aging|maturation/.test(physical))return'aging';if(/other|custom|unknown/.test(physical))return'other';if(physical)return'tank';if(/press/.test(value))return'press';if(/ferment/.test(value))return'fermenter';if(/age|aging|maturation|settling/.test(value))return'aging';return'tank'}
 function cellarStageClass(stage){const value=String(stage||'').toLowerCase();if(/ferment|macerat/.test(value))return'fermenting';if(/age|aging|matur|elevage/.test(value))return'aging';if(/sett|clarif|rack|stabil/.test(value))return'settling';if(/transfer|press|pump|fill|drain/.test(value))return'transfer';return'resting'}
 const tvPreferenceKey='baiamonte-tv-controls';function loadTvPreferences(){try{return JSON.parse(localStorage.getItem(tvPreferenceKey)||'{}')}catch(_error){return{}}}function saveTvPreferences(){try{localStorage.setItem(tvPreferenceKey,JSON.stringify(tvPreferences))}catch(_error){}}
-let tvPreferences=loadTvPreferences(),screen=0,paused=false,timer,refreshTimer,cycleSeconds=25,refreshSeconds=120,cameraRefreshSeconds=300,configuredCycleSeconds=25,configuredMapBrightness=125,displayTimeZone='Europe/Rome',year=Number(new Intl.DateTimeFormat('en',{year:'numeric',timeZone:displayTimeZone}).format(new Date())),refreshInFlight=false,pendingDisplayData=null,cameraRefreshInFlight=false,remoteFeedbackTimer,lastRemoteAction='',lastRemoteAt=0,todayMarkerPulse=0;const remoteKeysDown=new Set(),cameraScreens=[3,4,12],cameraPageNext={3:0,4:0,12:0},cameraFailureState=new Map(),configuredMapZoom={adsb:0,ais:0,weather:2},mapZoomOverride={adsb:null,ais:null,weather:null};
+let tvPreferences=loadTvPreferences(),screen=0,paused=false,timer,refreshTimer,cycleSeconds=25,refreshSeconds=120,cameraRefreshSeconds=300,configuredCycleSeconds=25,configuredMapBrightness=125,displayTimeZone='Europe/Rome',year=Number(new Intl.DateTimeFormat('en',{year:'numeric',timeZone:displayTimeZone}).format(new Date())),refreshInFlight=false,pendingDisplayData=null,cameraRefreshInFlight=false,remoteFeedbackTimer,lastRemoteAction='',lastRemoteAt=0,todayMarkerPulse=0;const remoteKeysDown=new Set(),cameraScreens=[3,4,12,13],cameraPageNext={3:0,4:0,12:0,13:0},cameraFailureState=new Map(),configuredMapZoom={adsb:0,ais:0,weather:2},mapZoomOverride={adsb:null,ais:null,weather:null};
 const tvPageSet=document.documentElement.dataset.pageSet==='estate-default'?'estate-default':'original';
 function applyTvPageSet(){
   const badge=$('tvPageSetBadge');if(badge)badge.textContent=tvPageSet==='estate-default'?'ESTATE DEFAULT':'ORIGINAL';
   if(tvPageSet!=='estate-default')return;
-  const order=[0,7,1,2,8,3,4,12,9,10,5,6,11],main=document.querySelector('main'),nav=document.querySelector('nav');
+  const order=[0,7,1,2,8,3,4,12,13,9,10,5,6,11],main=document.querySelector('main'),nav=document.querySelector('nav');
   order.forEach(id=>{const page=document.querySelector(`.screen[data-screen="${id}"]`),button=document.querySelector(`nav [data-go="${id}"]`);if(page)main.appendChild(page);if(button)nav.appendChild(button)});
-  const names={0:'Estate now',7:'Work',1:'Vintage',2:'Field pressure',8:'Cellar',3:'Cameras 1',4:'Cameras 2',12:'Cameras 3',9:'Weather',10:'Etna',5:'ADS-B',6:'AIS',11:'Updates'};
+  const names={0:'Estate now',7:'Work',1:'Vintage',2:'Field pressure',8:'Cellar',3:'Cameras 1',4:'Cameras 2',12:'Inside',13:'Buildings',9:'Weather',10:'Etna',5:'ADS-B',6:'AIS',11:'Updates'};
   Object.entries(names).forEach(([id,name])=>{const button=document.querySelector(`nav [data-go="${id}"]`);if(button)button.textContent=name});
 }
 applyTvPageSet();
@@ -189,6 +189,7 @@ function cameraSnapshotSource(value){const source=String(value||'').replace(/^di
 function renderCameraWall(wallId,cameras,emptyLabel){
   const wall=$(wallId);if(!wall)return;
   const rows=cameras||[],previous=[...wall.querySelectorAll('[data-camera]')],byEntity=new Map(previous.map(tile=>[tile.dataset.camera,tile]));
+  wall.dataset.cameraCount=String(rows.length);
   if(!rows.length){for(const tile of previous){const image=tile.querySelector('img');if(image?.dataset.objectUrl)URL.revokeObjectURL(image.dataset.objectUrl)}wall.innerHTML=`<div class="camera-empty"><img src="assets/baiamonte-logo.png" alt="Tenuta Baiamonte"><b>No ${esc(emptyLabel)} cameras selected</b><span>Choose camera entities in the Vineyard Operations app options.</span></div>`;return}
   const tiles=rows.map(camera=>{
     let tile=byEntity.get(camera.entity_id);
@@ -203,14 +204,28 @@ function renderCameraWall(wallId,cameras,emptyLabel){
   if(previous.length!==tiles.length||tiles.some((tile,index)=>tile!==previous[index]))wall.replaceChildren(...tiles);
 }
 function setLowPowerCameraPages(){if(document.documentElement.dataset.lowPower!=='true')return;document.documentElement.dataset.cameraMode='scheduled-cache'}
-function setCameraPages(pages=[]){const defaults=[{name:'Entrance cameras',enabled:true,cameras:[]},{name:'Vineyard cameras',enabled:true,cameras:[]},{name:'Additional cameras',enabled:false,cameras:[]}],wallIds=['entranceCameraWall','vineyardCameraWall','additionalCameraWall'];cameraScreens.forEach((screenId,index)=>{const config=pages[index]||defaults[index],enabled=config.enabled!==false&&(config.cameras||[]).length>0,page=document.querySelector(`.screen[data-screen="${screenId}"]`),button=document.querySelector(`[data-go="${screenId}"]`),title=$(`cameraPage${index+1}Title`),name=String(config.name||defaults[index].name);if(page)page.hidden=!enabled;if(button){button.hidden=!enabled;button.textContent=name.replace(/\s+cameras?$/i,'')||`Cameras ${index+1}`}if(title)title.textContent=name;renderCameraWall(wallIds[index],config.cameras||[],name.toLowerCase());if(!enabled&&screen===screenId)show(0)})}
-function estateCameraPages(d){
-  if(tvPageSet!=='estate-default')return d.camera_pages||[{name:'Entrance cameras',enabled:true,cameras:d.entrance_cameras||d.cameras||[]},{name:'Vineyard cameras',enabled:d.display?.vineyard_camera_page_enabled!==false,cameras:d.vineyard_cameras||[]}];
-  const unique=[],seen=new Set(),source=(d.cameras||[]).length?d.cameras:[];
-  if(!source.length)(d.camera_pages||[]).forEach(page=>(page.cameras||[]).forEach(camera=>source.push(camera)));
-  source.forEach(camera=>{const key=String(camera.entity_id||camera.name||'');if(key&&!seen.has(key)){seen.add(key);unique.push(camera)}});
-  const size=Math.max(1,Math.ceil(unique.length/3)),names=['Entrance & access','Vineyard & parcels','Cellar & estate'];
-  return names.map((name,index)=>({name,enabled:Boolean(unique.slice(index*size,(index+1)*size).length),cameras:unique.slice(index*size,(index+1)*size)}));
+function setCameraPages(pages=[]){
+  const names=['Entrance cameras','Vineyard cameras','Inside','Buildings'],
+    wallIds=['entranceCameraWall','vineyardCameraWall','additionalCameraWall','buildingsCameraWall'];
+  cameraScreens.forEach((screenId,index)=>{
+    const config=pages[index]||{},cameras=config.cameras||[],enabled=config.enabled!==false&&cameras.length>0,
+      featured=cameras.length===3?cameras.find(camera=>camera.entity_id===config.featured_camera):null,
+      ordered=featured?[featured,...cameras.filter(camera=>camera!==featured)]:cameras,
+      page=document.querySelector(`.screen[data-screen="${screenId}"]`),
+      button=document.querySelector(`[data-go="${screenId}"]`),
+      title=$(`cameraPage${index+1}Title`),name=String(config.name||names[index]);
+    if(page)page.hidden=!enabled;
+    if(button){button.hidden=!enabled;button.textContent=name.replace(/\s+cameras?$/i,'')||`Cameras ${index+1}`}
+    if(title)title.textContent=name;
+    renderCameraWall(wallIds[index],ordered,name.toLowerCase());
+    if(!enabled&&screen===screenId)show(0);
+  });
+}
+function displayCameraPages(d){
+  return d.camera_pages||[
+    {name:'Entrance cameras',enabled:true,cameras:d.entrance_cameras||d.cameras||[]},
+    {name:'Vineyard cameras',enabled:d.display?.vineyard_camera_page_enabled!==false,cameras:d.vineyard_cameras||[]}
+  ];
 }
 function setEtnaPage(enabled){const page=document.querySelector('.screen[data-screen="10"]'),button=document.querySelector('[data-go="10"]');if(page)page.hidden=!enabled;if(button)button.hidden=!enabled;if(!enabled&&screen===10)show(0)}
 function cameraImageTime(value){const captured=Date.parse(value||'');if(!Number.isFinite(captured)||captured>Date.now()+300000)return null;const age=Math.max(0,Math.round((Date.now()-captured)/1000)),when=new Date(captured).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',timeZone:displayTimeZone});return{age,when}}
@@ -347,7 +362,7 @@ function render(d){
   renderEtnaDisplay(d.etna||{});
   renderCommunicationsDisplay(d.communications||{});
   $('updated').textContent=`Updated ${new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',timeZone:displayTimeZone})} · Home Assistant + vineyard database`;
-  setCameraPages(estateCameraPages(d));
+  setCameraPages(displayCameraPages(d));
   refreshCameras();
   $('offline').hidden=true;
   redraw();

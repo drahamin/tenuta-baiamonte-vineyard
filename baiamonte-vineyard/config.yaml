@@ -1,5 +1,5 @@
 name: Baiamonte Vineyard
-version: "1.11.142"
+version: "1.11.144"
 slug: baiamonte_vineyard
 description: Vineyard, harvest, enology, weather, and reporting for Tenuta Baiamonte
 url: https://github.com/drahamin/tenuta-baiamonte-vineyard
@@ -122,12 +122,23 @@ options:
   tv_camera_page_1_name: "Entrance cameras"
   tv_camera_page_1_entities: ""
   tv_camera_page_1_enabled: true
+  tv_camera_page_1_slots: 0
+  tv_camera_page_1_featured: ""
   tv_camera_page_2_name: "Vineyard cameras"
   tv_camera_page_2_entities: ""
   tv_camera_page_2_enabled: true
-  tv_camera_page_3_name: "Additional cameras"
+  tv_camera_page_2_slots: 0
+  tv_camera_page_2_featured: ""
+  tv_camera_page_3_name: "Inside"
   tv_camera_page_3_entities: ""
   tv_camera_page_3_enabled: false
+  tv_camera_page_3_slots: 0
+  tv_camera_page_3_featured: ""
+  tv_camera_page_4_name: "Buildings"
+  tv_camera_page_4_entities: ""
+  tv_camera_page_4_enabled: false
+  tv_camera_page_4_slots: 0
+  tv_camera_page_4_featured: ""
   tv_adsb_url: "http://192.168.0.10:8998"
   tv_ais_url: "http://192.168.0.10:8999"
   tv_map_brightness_percent: 125
@@ -319,12 +330,23 @@ schema:
   tv_camera_page_1_name: str
   tv_camera_page_1_entities: str
   tv_camera_page_1_enabled: bool
+  tv_camera_page_1_slots: int(0,6)
+  tv_camera_page_1_featured: str
   tv_camera_page_2_name: str
   tv_camera_page_2_entities: str
   tv_camera_page_2_enabled: bool
+  tv_camera_page_2_slots: int(0,6)
+  tv_camera_page_2_featured: str
   tv_camera_page_3_name: str
   tv_camera_page_3_entities: str
   tv_camera_page_3_enabled: bool
+  tv_camera_page_3_slots: int(0,6)
+  tv_camera_page_3_featured: str
+  tv_camera_page_4_name: str
+  tv_camera_page_4_entities: str
+  tv_camera_page_4_enabled: bool
+  tv_camera_page_4_slots: int(0,6)
+  tv_camera_page_4_featured: str
   tv_adsb_url: str
   tv_ais_url: str
   tv_map_brightness_percent: int(60,180)

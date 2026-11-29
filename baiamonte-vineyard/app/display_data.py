@@ -291,21 +291,34 @@ def _load_home_assistant_display_data() -> dict[str, Any]:
             list(dict.fromkeys(value.strip() for value in str(runtime_option(
                 f"tv_camera_page_{index}_entities", getattr(settings, f"tv_camera_page_{index}_entities")
             )).split(",") if value.strip().startswith("camera.")))[:6]
-            for index in range(1, 4)
+            for index in range(1, 5)
         ]
     else:
         page_ids = [
             [entity_id for entity_id in camera_ids if is_access_camera(entity_id, str(((state_map.get(entity_id) or {}).get("attributes") or {}).get("friendly_name") or ""))][:6],
             [entity_id for entity_id in camera_ids if not is_access_camera(entity_id, str(((state_map.get(entity_id) or {}).get("attributes") or {}).get("friendly_name") or ""))][:6],
             [],
+            [],
         ]
-    default_names = ("Entrance cameras", "Vineyard cameras", "Additional cameras")
+    default_names = ("Entrance cameras", "Vineyard cameras", "Inside", "Buildings")
     camera_pages = []
     for index, ids in enumerate(page_ids, start=1):
-        enabled_fallback = True if index == 1 else settings.tv_vineyard_camera_page_enabled if index == 2 else False
+        enabled_fallback = True if index == 1 else settings.tv_vineyard_camera_page_enabled if index == 2 else getattr(settings, f"tv_camera_page_{index}_enabled")
         enabled = bool(runtime_option(f"tv_camera_page_{index}_enabled", enabled_fallback)) if camera_pages_configured else bool(ids) and (index != 2 or bool(runtime_option("tv_vineyard_camera_page_enabled", settings.tv_vineyard_camera_page_enabled)))
         name = str(runtime_option(f"tv_camera_page_{index}_name", getattr(settings, f"tv_camera_page_{index}_name")) or default_names[index - 1]).strip()[:80]
-        camera_pages.append({"page": index, "name": name or default_names[index - 1], "enabled": enabled, "cameras": [camera_row(entity_id) for entity_id in ids]})
+        featured = ""
+        if camera_pages_configured:
+            slots = runtime_option(f"tv_camera_page_{index}_slots", getattr(settings, f"tv_camera_page_{index}_slots"))
+            if str(slots) in {"1", "2", "3", "4", "5", "6"}:
+                ids = ids[:int(slots)]
+            if len(ids) == 3:
+                choice = runtime_option(f"tv_camera_page_{index}_featured", getattr(settings, f"tv_camera_page_{index}_featured"))
+                if choice in ids:
+                    featured = choice
+        camera_pages.append({
+            "page": index, "name": name or default_names[index - 1], "enabled": enabled,
+            "featured_camera": featured, "cameras": [camera_row(entity_id) for entity_id in ids],
+        })
     entrance_cameras = camera_pages[0]["cameras"]
     vineyard_cameras = camera_pages[1]["cameras"]
     cameras = [camera for page in camera_pages for camera in page["cameras"]]
