@@ -1,4 +1,4 @@
-"""Apply the approved, one-time Garage camera assignment."""
+"""Apply one-time TV camera assignments to the existing estate rotation."""
 
 from __future__ import annotations
 
@@ -12,6 +12,8 @@ from app.ha_auth import home_assistant_token
 
 HA_API = "http://supervisor/core/api"
 DUPLICATE_CAMERA = "camera.east_360"
+INSIDE_CAMERAS = {"camera.palmento", "camera.kitchen", "camera.garage"}
+BUILDING_CAMERAS = {"camera.fox_ally", "camera.bbq_grill_2", "camera.rear_gate_360"}
 
 
 def _page_cameras(options: dict, page: int) -> list[str]:
@@ -22,11 +24,57 @@ def _page_cameras(options: dict, page: int) -> list[str]:
     ]
 
 
+def inside_buildings_rotation_update(options: dict) -> dict:
+    """Split the existing Baiamonte Main group and preserve any customized group."""
+    main = _page_cameras(options, 3)
+    if (
+        not options.get("tv_camera_pages_configured")
+        or not options.get("tv_camera_page_3_enabled")
+        or str(options.get("tv_camera_page_3_name", "")).strip().casefold() != "main cameras"
+        or set(main) != INSIDE_CAMERAS | BUILDING_CAMERAS
+        or options.get("tv_camera_page_4_enabled")
+        or _page_cameras(options, 4)
+        or options.get("tv_camera_page_4_name", "Buildings") != "Buildings"
+    ):
+        return {}
+    inside = [entity for entity in main if entity in INSIDE_CAMERAS]
+    buildings = [entity for entity in main if entity in BUILDING_CAMERAS]
+    return {
+        "tv_camera_page_3_name": "Inside",
+        "tv_camera_page_3_entities": ",".join(inside),
+        "tv_camera_page_4_name": "Buildings",
+        "tv_camera_page_4_entities": ",".join(buildings),
+        "tv_camera_page_4_enabled": True,
+        "tv_camera_entities": ",".join(dict.fromkeys(
+            _page_cameras(options, 1) + _page_cameras(options, 2) + inside + buildings
+        )),
+    }
+
+
+def migrate_inside_buildings_rotation(data_dir: Path, options: dict) -> None:
+    """Apply the split before the TV API starts reading the saved settings."""
+    runtime = data_dir / "runtime-options.json"
+    try:
+        overrides = json.loads(runtime.read_text()) if runtime.is_file() else {}
+        if not isinstance(overrides, dict):
+            raise ValueError("TV runtime options must be an object")
+        updates = inside_buildings_rotation_update({**options, **overrides})
+        if not updates:
+            return
+        temp = runtime.with_name("runtime-options.tv-camera-pages.tmp")
+        with os.fdopen(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as stream:
+            json.dump({**overrides, **updates}, stream, indent=2, sort_keys=True)
+        temp.replace(runtime)
+        print("TV camera rotation: split Main into Inside and Buildings.", flush=True)
+    except (OSError, ValueError) as exc:
+        print(f"TV camera rotation could not be saved: {type(exc).__name__}.", flush=True)
+
+
 def garage_rotation_update(options: dict, garage: str) -> dict | None:
     """Use a free Main slot or the East 360 slot already shown on another page."""
     if not options.get("tv_camera_pages_configured") or not options.get("tv_camera_page_3_enabled"):
         return None
-    pages = [_page_cameras(options, page) for page in (1, 2, 3)]
+    pages = [_page_cameras(options, page) for page in (1, 2, 3, 4)]
     if any(garage in ids and options.get(f"tv_camera_page_{index}_enabled")
            for index, ids in enumerate(pages, start=1)):
         return {}

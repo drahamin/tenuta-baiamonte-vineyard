@@ -31,7 +31,7 @@ os.environ["BAIAMONTE_MIGRATION_ALLOWLIST"] = ",".join(approved_migrations)
 sys.path.insert(0, "/opt/baiamonte")
 from scripts.dashboard_manager import deploy_dashboards
 from scripts.solar_dashboard_alignment import deploy_storage_camera_location_alignment, deploy_storage_garage_alignment, deploy_storage_solar_alignment
-from scripts.garage_tv_rotation import assign_garage_camera
+from scripts.garage_tv_rotation import assign_garage_camera, migrate_inside_buildings_rotation
 from scripts.integration_manager import deploy_integrations, deploy_mobile_gateway_runtime
 from app.fully_kiosk import ensure_installer
 
@@ -321,6 +321,7 @@ if options.get("system_whatsapp_enabled", True):
 if os.environ.get("MCP_SERVER_TOKEN"):
     commands.append(["uvicorn", "app.mcp_server:http_app", "--host", "0.0.0.0", "--port", "8100", "--proxy-headers"])
 
+migrate_inside_buildings_rotation(Path("/data"), options)
 processes = [subprocess.Popen(command) for command in commands]
 
 
