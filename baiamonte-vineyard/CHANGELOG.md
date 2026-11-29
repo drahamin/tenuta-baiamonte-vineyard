@@ -1,3 +1,8 @@
+## 1.11.138
+
+- Report provider failures, keep diagnostic and communications details out of TV feeds, and time display payload generation.
+- Align battery runtime across displays and distinguish stale cistern and incomplete disease evidence.
+
 ## 1.11.137
 
 - Show the upper/main lens on dual-doorbell TV tiles instead of the two-image composite.

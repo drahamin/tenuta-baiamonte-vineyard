@@ -42,22 +42,82 @@ ACCESS_CAMERA_TERMS = ("gate", "door", "entrance", "entry", "driveway", "access"
 
 
 def display_battery(states: dict[str, dict[str, Any]], now: datetime | None = None) -> dict[str, Any]:
-    """Read the Felicity bank directly and estimate runtime at its current discharge."""
-    def reading(suffix: str) -> float | None:
+    """Use source timestamps and only bridge slow charge reports when the bank is online."""
+    checked = now or datetime.now(timezone.utc)
+    online = (states.get("binary_sensor.baiamonte_can_bank_all_batteries_online") or {}).get("state") == "on"
+
+    def reading(suffix: str, max_age_seconds: int = 600) -> tuple[float | None, str | None]:
         state = states.get(f"sensor.baiamonte_can_bank_{suffix}")
-        if not state or not home_assistant_state_is_fresh(state, now=now):
-            return None
+        timestamp = home_assistant_state_timestamp(state)
+        if not state or not home_assistant_state_is_fresh(state, now=checked, max_age_seconds=max_age_seconds):
+            return None, timestamp
         try:
             value = float(state["state"])
         except (KeyError, TypeError, ValueError):
-            return None
-        return value if math.isfinite(value) else None
+            return None, timestamp
+        return (value if math.isfinite(value) else None), timestamp
 
-    soc = reading("soc")
-    power = reading("power")
-    remaining = reading("remaining_energy")
+    power, power_at = reading("power")
+    charge_max_age = 20 * 60 if online and power is not None else 600
+    soc, soc_at = reading("soc", charge_max_age)
+    remaining, remaining_at = reading("remaining_energy", charge_max_age)
     runtime = remaining * 1000 / power if remaining is not None and remaining >= 0 and power is not None and power >= 1 else None
-    return {"soc_pct": soc if soc is not None and 0 <= soc <= 100 else None, "power_w": power, "runtime_hours": runtime}
+    return {
+        "soc_pct": soc if soc is not None and 0 <= soc <= 100 else None,
+        "power_w": power, "runtime_hours": runtime, "power_at": power_at,
+        "charge_at": soc_at, "energy_at": remaining_at,
+    }
+
+
+def battery_runtime_with_recent_load(battery: dict[str, Any]) -> dict[str, Any]:
+    """Use recent discharge observations to damp brief load changes."""
+    if battery.get("runtime_hours") is None:
+        return battery
+    row = fetch_one(
+        "SELECT COUNT(*) samples,AVG(battery_power_w) mean_w "
+        "FROM estate_energy_observations WHERE estate_id=%s AND observed_at>=UTC_TIMESTAMP()-INTERVAL 15 MINUTE "
+        "AND battery_power_w>=1",
+        (estate_id(),),
+    ) or {}
+    if int(row.get("samples") or 0) < 3 or not row.get("mean_w"):
+        return battery
+    return {
+        **battery, "runtime_hours": battery["runtime_hours"] * battery["power_w"] / float(row["mean_w"]),
+        "runtime_basis": "recent_discharge",
+    }
+
+
+def ai_service_indicator(configured: bool, provider: dict[str, Any]) -> dict[str, Any]:
+    state, detail = "amber", "Configured · no recent verification" if configured else "API key not configured"
+    if configured and provider.get("status") == "failed":
+        state, detail = "red", "Provider request failed · see Admin"
+    elif configured and provider.get("status") == "processed":
+        checked = provider.get("occurred_at")
+        if isinstance(checked, datetime) and 0 <= (datetime.now(checked.tzinfo) - checked).total_seconds() <= 86400:
+            state, detail = "green", "Provider verified"
+    return {"code": "ai", "name": "AI analysis", "state": state, "detail": detail, "checked_at": provider.get("occurred_at")}
+
+
+def tv_system_status(status: dict[str, Any]) -> dict[str, Any]:
+    """Keep the TV feed free of admin inventory and diagnostic payloads."""
+    services = []
+    for service in status.get("services", []):
+        item = {key: service[key] for key in ("code", "name", "state", "detail", "error_count") if key in service}
+        if item["code"] == "errors":
+            count = item.get("error_count") or 0
+            item["detail"] = f"{count} unresolved errors · see Admin" if count else "No unresolved errors"
+        elif item["code"] in {"weather", "publisher", "processing", "lte"}:
+            item["detail"] = {"green": "Available", "red": "Check Admin", "amber": "Attention needed", "off": "Off"}.get(item["state"], "Unknown")
+        services.append(item)
+    return {key: status[key] for key in ("overall", "checked_at", "network", "planning") if key in status} | {"services": services}
+
+
+def tv_alerts(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    sensitive = {"mail", "ai_service", "gmail", "whatsapp", "intake", "communications"}
+    return [
+        {**row, "title": "Processing issue", "message": "Open Admin to review the issue.", "source_id": None}
+        if row.get("alert_type") in sensitive else row for row in rows
+    ]
 
 
 def display_pressure_freshness(pressure: dict[str, Any], now: datetime | None = None) -> dict[str, Any]:
@@ -89,6 +149,7 @@ def display_pressure_freshness(pressure: dict[str, Any], now: datetime | None = 
             and 0 <= (checked - observed).total_seconds() <= 2 * 3600
         ),
         "scouting_count": len(snapshot.get("scouting") or []),
+        "leaf_wetness_available": snapshot.get("leaf_wetness_avg_pct") is not None,
     }
 
 
@@ -472,10 +533,14 @@ def system_status_payload(home_assistant: dict[str, Any] | None = None) -> dict[
             publisher_state, publisher_detail = "green", "Last sent " + str(last_success)
     else:
         publisher_state, publisher_detail = "amber", "Waiting for first website publish"
+    provider = fetch_one(
+        "SELECT status,occurred_at FROM integration_events WHERE estate_id=%s AND integration_name='openai-api' "
+        "AND event_type='api_request' ORDER BY occurred_at DESC,id DESC LIMIT 1", (estate_id(),),
+    ) or {}
     services = [
         {"code": "database", "name": "Database", "state": "green", "detail": "Connected"},
         {"code": "weather", "name": "GW2000 weather", "state": weather_state, "detail": weather_detail},
-        {"code": "ai", "name": "AI analysis", "state": "green" if settings.openai_api_key else "amber", "detail": "Ready" if settings.openai_api_key else "API key not configured"},
+        ai_service_indicator(bool(settings.openai_api_key), provider),
         {"code": "gmail", "name": "Mail intake", "state": "off" if controls["paused"] or not controls["processes"]["gmail"]["enabled"] else "green" if settings.gmail_address and settings.gmail_app_password else "off", "detail": "Paused" if controls["paused"] or not controls["processes"]["gmail"]["enabled"] else f"Every {controls['processes']['gmail']['interval_minutes']} min" if settings.gmail_address and settings.gmail_app_password else "Not configured"},
         {"code": "publisher", "name": "Public feed", "state": publisher_state, "detail": publisher_detail},
         {"code": "processing", "name": "Processing", "state": processing_state, "detail": processing_detail, "active_count": len(active_jobs), "jobs": active_jobs},
@@ -488,6 +553,7 @@ def system_status_payload(home_assistant: dict[str, Any] | None = None) -> dict[
         "checked_at": datetime.utcnow().isoformat(timespec="seconds") + "Z",
         "services": services,
         "power": home_assistant.get("power_indicators", []),
+        "battery_telemetry": home_assistant.get("battery", {}),
         "water_entities": home_assistant.get("water_entities", []),
         "solar_entities": home_assistant.get("solar_entities", []),
         "network": home_assistant.get("network_equipment", []),
@@ -685,22 +751,21 @@ def communications_display_payload(settings: Any | None = None) -> dict[str, Any
     )
     counts = {str(row["source"]): row for row in count_rows}
     recent = fetch_all(
-        "SELECT source,sender_name,received_at,title,classification,review_status,"
-        "LEFT(COALESCE(ai_summary,''),180) summary "
+        "SELECT source,received_at,classification,review_status "
         "FROM intake_items WHERE estate_id=%s AND source IN ('gmail','whatsapp') "
         "AND review_status<>'archived' "
         "ORDER BY received_at DESC LIMIT 12",
         (current_estate_id,),
     )
     review_items = fetch_all(
-        "SELECT i.source,i.sender_name,i.received_at,i.title,i.classification,i.review_status "
+        "SELECT i.source,i.received_at,i.classification,i.review_status "
         "FROM intake_items i WHERE i.estate_id=%s AND i.source IN ('gmail','whatsapp') "
         f"AND {review_condition} "
         "ORDER BY FIELD(i.review_status,'failed','ready_for_review','processing','new'),i.received_at DESC LIMIT 8",
         (current_estate_id,),
     )
     events = fetch_all(
-        "SELECT integration_name,status,event_type,error_message,occurred_at FROM integration_events "
+        "SELECT integration_name,status,event_type,occurred_at FROM integration_events "
         "WHERE estate_id=%s AND integration_name IN ('gmail-mailbox','whatsapp-channel') "
         "AND occurred_at>=NOW()-INTERVAL 7 DAY "
         "ORDER BY occurred_at DESC,id DESC LIMIT 80",
@@ -741,14 +806,14 @@ def communications_display_payload(settings: Any | None = None) -> dict[str, Any
     alerts = [
         {
             "title": f"{str(event.get('integration_name') or 'Communications').replace('-channel','').replace('-mailbox','').title()} error",
-            "detail": str(event.get("error_message") or event.get("event_type") or "Message processing failed")[:180],
+            "detail": "Open Admin to review the processing error.",
             "occurred_at": event.get("occurred_at"),
             "severity": "error",
         }
         for event in failed_events
     ]
     alerts.extend({
-        "title": str(item.get("title") or f"{str(item.get('source') or 'Message').title()} item failed"),
+        "title": "Incoming item failed",
         "detail": "Open Vineyard Operations to review the processing error.",
         "occurred_at": item.get("received_at"),
         "severity": "error",
@@ -1065,6 +1130,8 @@ def _build_display_payload(year: int | None = None) -> dict[str, Any]:
     except (ZoneInfoNotFoundError, ValueError):
         estate_today = date.today()
     vineyard_stage = vineyard_year_stage(today=estate_today, vintage_year=year, varieties=display_varieties, harvested_kg=harvested)
+    status = system_status_payload(home_assistant)
+    cistern = status["cistern_level"]
     return json_ready({
         "version": addon_version(),
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -1088,7 +1155,7 @@ def _build_display_payload(year: int | None = None) -> dict[str, Any]:
         "estate": {**estate, **vineyard, "variety_count": varieties, "location": "Contrada Baiamonte · Randazzo · Etna", "official_registered_vineyard_area_ha": official_facts["vineyard"].get("official_current_area_ha"), "working_planted_area_ha": official_facts["vineyard"].get("working_planted_area_ha"), "area_basis": official_facts["vineyard"].get("source")},
         "official_facts": official_facts,
         "vineyard_stage": vineyard_stage,
-        "battery": home_assistant.get("battery", {}),
+        "battery": battery_runtime_with_recent_load(home_assistant.get("battery", {})),
         "solar": {
             "available": home_assistant.get("solar_available", False),
             "current_power": home_assistant.get("current_power"),
@@ -1109,13 +1176,16 @@ def _build_display_payload(year: int | None = None) -> dict[str, Any]:
         "etna": etna_payload,
         "airport": airport_payload,
         "power_indicators": home_assistant.get("power_indicators", []),
-        "cistern_level": latest_cistern_level(),
-        "vineyard_visual": vineyard_visual_status(),
+        "cistern_level": {key: cistern.get(key) for key in (
+            "level_percent", "confidence", "observed_at", "age_seconds", "stale",
+            "snapshot_captured_at", "snapshot_age_seconds", "calibrated",
+        )},
+        "vineyard_visual": {key: value for key, value in status["vineyard_visual"].items() if key != "last_error"},
         "cameras": home_assistant.get("cameras", []),
         "camera_pages": home_assistant.get("camera_pages", []),
         "entrance_cameras": home_assistant.get("entrance_cameras", []),
         "vineyard_cameras": home_assistant.get("vineyard_cameras", []),
-        "system_status": system_status_payload(home_assistant),
+        "system_status": tv_system_status(status),
         "communications": communications_display_payload(settings),
         "next_treatment_decision": predict_next_treatment(planned_treatments, latest_pressure),
         "dashboard": {
@@ -1149,13 +1219,13 @@ def _build_display_payload(year: int | None = None) -> dict[str, Any]:
                 "ORDER BY FIELD(priority,'critical','high','medium','low'),due_date IS NULL,due_date,opened_date DESC LIMIT 10",
                 (estate_id(),),
             ),
-            "alerts": fetch_all(
+            "alerts": tv_alerts(fetch_all(
                 "SELECT id,alert_type,severity,title,message,source_id,status,triggered_at,resolved_at FROM alerts "
                 "WHERE estate_id=%s AND status='open' "
                 "ORDER BY "
                 "FIELD(severity,'critical','warning','info'),triggered_at DESC LIMIT 10",
                 (estate_id(),),
-            ),
+            )),
             "weather": database_weather,
         },
         "grapes": {

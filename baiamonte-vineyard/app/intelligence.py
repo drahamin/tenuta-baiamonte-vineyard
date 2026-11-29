@@ -237,6 +237,16 @@ def _ha_post(path: str, payload: dict[str, Any], *, timeout: int = 30) -> Any:
         return json.loads(response.read() or b"[]")
 
 
+def _cistern_measurement_age(value: Any) -> int | None:
+    try:
+        at = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    now = datetime.now(at.tzinfo)
+    age = (now - at).total_seconds()
+    return int(age) if age >= 0 else None
+
+
 def latest_cistern_level() -> dict[str, Any]:
     settings = get_settings()
     try:
@@ -279,7 +289,12 @@ def latest_cistern_level() -> dict[str, Any]:
         if row["calibrated"]
         else "Legacy estimate · verification required"
     )
-    return json_ready({**row, "estimated": True, "label": label})
+    accepted_age = _cistern_measurement_age(row.get("observed_at"))
+    return json_ready({
+        **row, "estimated": True, "label": label, "age_seconds": accepted_age,
+        "stale": accepted_age is None or accepted_age > 3600,
+        "snapshot_age_seconds": _cistern_measurement_age(row.get("snapshot_captured_at")),
+    })
 
 
 def _publish_cistern_level(level: dict[str, Any]) -> None:
@@ -304,6 +319,7 @@ def _publish_cistern_level(level: dict[str, Any]) -> None:
         "friendly_name": "Baiamonte Cistern Water Level", "unit_of_measurement": "%", "state_class": "measurement",
         "icon": "mdi:storage-tank", "source": level.get("source") or "camera_estimate", "estimate": True,
         "confidence": level.get("confidence"), "observed_at": level.get("observed_at"), "notes": level.get("notes"),
+        "stale": bool(level.get("stale")), "snapshot_captured_at": level.get("snapshot_captured_at"),
         "shadow_model_status": ((level.get("shadow_learning") or {}).get("model") or {}).get("model_status"),
         "shadow_level_percent": ((level.get("shadow_learning") or {}).get("comparison") or {}).get("predicted_level_percent"),
         "estimated_liters": volume.get("estimated_liters"), "estimated_liters_low": volume.get("estimated_liters_low"),
@@ -1172,6 +1188,18 @@ def refresh_estate_energy_learning() -> dict[str, Any]:
     observed = datetime.now(timezone.utc).replace(second=0, microsecond=0).replace(tzinfo=None)
     with transaction() as (_, cursor):
         cursor.execute("INSERT IGNORE INTO estate_energy_observations (estate_id,observed_at,pv_power_w,estate_load_w,battery_soc_pct,battery_power_w,grid_power_w,generator_power_w,forecast_remaining_kwh,evidence) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)", (estate_id(), observed, payload["pv_power_w"], payload["estate_load_w"], payload["battery_soc_pct"], payload["battery_power_w"], payload["grid_power_w"], payload["generator_power_w"], payload["forecast_remaining_kwh"], json.dumps({"source": "Home Assistant", "mode": "shadow"})))
+    from .display_data import battery_runtime_with_recent_load, display_battery
+    bank = battery_runtime_with_recent_load(display_battery({item["entity_id"]: item for item in states if item.get("entity_id")}))
+    hours = bank.get("runtime_hours")
+    _ha_post("/states/sensor.baiamonte_can_bank_estimated_runtime", {
+        "state": round(hours, 1) if hours is not None else "unavailable",
+        "attributes": {
+            "friendly_name": "Baiamonte Battery Estimated Time Until Empty",
+            "unit_of_measurement": "h", "device_class": "duration",
+            "runtime_basis": bank.get("runtime_basis") or "current_discharge",
+            "power_at": bank.get("power_at"), "energy_at": bank.get("energy_at"),
+        },
+    })
     return {"recorded": True, "observed_at": observed, **payload}
 
 
@@ -2349,16 +2377,18 @@ def _clear_openai_failure() -> None:
     """A successful request supersedes the failed provider event and alert."""
     try:
         latest = fetch_one(
-            "SELECT status FROM integration_events WHERE estate_id=%s AND integration_name='openai-api' "
+            "SELECT status,occurred_at FROM integration_events WHERE estate_id=%s AND integration_name='openai-api' "
             "AND event_type='api_request' ORDER BY occurred_at DESC,id DESC LIMIT 1",
             (estate_id(),),
         ) or {}
-        if latest.get("status") == "failed":
+        recovering = latest.get("status") == "failed"
+        last_seen = latest.get("occurred_at")
+        if recovering or not isinstance(last_seen, datetime) or last_seen < datetime.now(last_seen.tzinfo) - timedelta(minutes=30):
             with transaction() as (_, cursor):
                 cursor.execute(
                     "INSERT INTO integration_events (estate_id,integration_name,direction,event_type,status,payload) "
                     "VALUES (%s,'openai-api','outbound','api_request','processed',%s)",
-                    (estate_id(), json.dumps({"recovered": True, "reason": "Successful OpenAI API request"})),
+                    (estate_id(), json.dumps({"recovered": recovering, "reason": "Successful OpenAI API request"})),
                 )
         resolve_condition_alert("ai_service")
     except Exception:

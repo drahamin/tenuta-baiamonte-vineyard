@@ -164,12 +164,14 @@ views:
               {%- set fridge = states('switch.smart_power_outlet_3') -%}
               {%- set dishwasher = states('switch.smart_power_outlet_6') -%}
               {%- set power = states('sensor.baiamonte_can_bank_discharging_power') -%}
+              {%- set runtime = states('sensor.baiamonte_can_bank_estimated_runtime') -%}
+              {%- set power_at = as_timestamp(state_attr('sensor.baiamonte_can_bank_estimated_runtime','power_at'), 0) -%}
               {%- set reserve = states('sensor.baiamonte_overnight_readiness') -%}
               {%- set cistern = states('sensor.baiamonte_cistern_water_level') -%}
               {%- set sunrise = 'Low' if 'short' in (reserve | lower) or 'not enough' in (reserve | lower) else 'Enough' if 'enough' in (reserve | lower) else '—' if reserve in ['unknown', 'unavailable'] else reserve -%}
               | Alarm | Bank | Fridge | Dishw. | Supply | Sunrise | Cistern |
               | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-              | {{ 'Off' if alarm == 'disarmed' else 'Armed' if alarm.startswith('armed_') else 'ALARM' if alarm == 'triggered' else 'Wait' if alarm in ['arming', 'pending'] else '—' }} | {{ 'Online' if online == 'on' else 'Check' if online == 'off' else '—' }} | {{ fridge | title if fridge in ['on', 'off'] else '—' }} | {{ dishwasher | title if dishwasher in ['on', 'off'] else '—' }} | {{ power | float | round(0) | int if is_number(power) else '—' }} W | {{ sunrise }} | {{ cistern | float | round(0) | int if is_number(cistern) else '—' }}% |
+              | {{ 'Off' if alarm == 'disarmed' else 'Armed' if alarm.startswith('armed_') else 'ALARM' if alarm == 'triggered' else 'Wait' if alarm in ['arming', 'pending'] else '—' }} | {{ 'Online' if online == 'on' else 'Check' if online == 'off' else '—' }} | {{ fridge | title if fridge in ['on', 'off'] else '—' }} | {{ dishwasher | title if dishwasher in ['on', 'off'] else '—' }} | {{ power | float | round(0) | int if is_number(power) else '—' }} W{{ ' · ~' ~ (runtime | float | round(0) | int) ~ ' h' if is_number(runtime) and power | float(0) > 0 and as_timestamp(now()) - power_at < 600 else '' }} | {{ sunrise }} | {{ cistern | float | round(0) | int if is_number(cistern) else '—' }}% |
   - title: Lights
     path: lights
     icon: mdi:lightbulb-group-outline

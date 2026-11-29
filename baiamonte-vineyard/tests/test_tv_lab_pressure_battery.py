@@ -14,9 +14,11 @@ def test_battery_runtime_uses_bank_discharge_and_current_energy():
         "sensor.baiamonte_can_bank_power": state(300),
         "sensor.baiamonte_can_bank_remaining_energy": state(12),
     }
-    assert display_data.display_battery(states, NOW) == {
+    telemetry = display_data.display_battery(states, NOW)
+    assert {key: telemetry[key] for key in ("soc_pct", "power_w", "runtime_hours")} == {
         "soc_pct": 80, "power_w": 300, "runtime_hours": 40,
     }
+    assert telemetry["charge_at"] == NOW.isoformat()
     for power in (-300, 0):
         states["sensor.baiamonte_can_bank_power"] = state(power)
         battery = display_data.display_battery(states, NOW)
@@ -53,3 +55,37 @@ def test_latest_lab_samples_keep_each_measurement_with_its_own_sample(monkeypatc
     assert queries[0][1] == ("estate", "estate")
     assert queries[1][1] == ("one", "two")
     assert [item["results"][0]["numeric_value"] for item in payload] == [1.2, 0.1]
+
+
+
+def test_slow_charge_reports_require_online_bank_and_fresh_power():
+    slow = NOW.replace(minute=48, hour=16).isoformat()
+    telemetry = {
+        "sensor.baiamonte_can_bank_soc": {"state": "61", "last_updated": slow},
+        "sensor.baiamonte_can_bank_remaining_energy": {"state": "9.37", "last_updated": slow},
+        "sensor.baiamonte_can_bank_power": {"state": "300", "last_reported": NOW.isoformat()},
+    }
+    assert display_data.display_battery(telemetry, NOW)["runtime_hours"] is None
+    telemetry["binary_sensor.baiamonte_can_bank_all_batteries_online"] = {"state": "on"}
+    snapshot = display_data.display_battery(telemetry, NOW)
+    assert snapshot["soc_pct"] == 61 and snapshot["runtime_hours"] > 31
+    assert snapshot["charge_at"] == slow
+
+
+def test_tv_feed_omits_admin_diagnostics_and_private_alert_details():
+    status = {
+        "inventory": {"unavailable": ["internal entity"]},
+        "services": [
+            {"code": "errors", "state": "red", "error_count": 1, "detail": "private subject", "details": ["raw error"]},
+            {"code": "publisher", "state": "red", "detail": "private details"},
+        ],
+    }
+    public = display_data.tv_system_status(status)
+    assert "inventory" not in public
+    assert "private" not in str(public) and "raw error" not in str(public)
+    assert public["services"][0]["error_count"] == 1
+    alert = display_data.tv_alerts([{"alert_type": "mail", "title": "private subject", "message": "private", "source_id": "id"}])[0]
+    assert alert["title"] == "Processing issue"
+    assert alert["source_id"] is None
+    assert display_data.ai_service_indicator(True, {"status": "failed"})["state"] == "red"
+    assert display_data.ai_service_indicator(True, {})["state"] == "amber"
