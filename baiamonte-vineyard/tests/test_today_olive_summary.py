@@ -114,7 +114,7 @@ def test_tv_overflow_lists_scroll_on_today_intelligence_planning_etna_and_commun
     assert "0:['tvTasks','tvNextDecision']" in javascript
     assert "2:['tvLabs']" in javascript
     assert "7:['tvPriorityTasks','tvUpcomingPlan','tvHospitalityPlan','tvCalendar']" in javascript
-    assert "8:['tvCellarProcesses']" in javascript
+    assert "8:['tvCellarReadingReview']" in javascript
     assert "10:['tvEtnaNotices']" in javascript
     assert "11:['tvRecentCommunications','tvCommunicationReview','tvCommunicationAlerts']" in javascript
     assert "function scrollTvOverflowLists()" in javascript

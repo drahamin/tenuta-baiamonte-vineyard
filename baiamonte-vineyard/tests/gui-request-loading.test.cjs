@@ -156,3 +156,21 @@ test('TV Etna communication fallback uses the controlling notice date',()=>{
   assert.match(element('tvEtnaSeismicEvents').innerHTML,/M2\.1/);
   assert.ok(element('tvEtnaDetail').textContent.includes(new Date('2026-11-03T18:02:02Z').toLocaleString([],{timeZone:'Europe/Rome'})));
 });
+
+test('TV Cellar review shows guard warnings, missing readings and oldest dates in order',()=>{
+  const display=fs.readFileSync(path.join(__dirname,'../app/static/display.js'),'utf8');
+  const context=vm.createContext({displayTimeZone:'Europe/Rome',row:(...args)=>JSON.stringify(args)+'\n'});
+  vm.runInContext(display.slice(display.indexOf('function cellarReadingReview('),display.indexOf('function renderEtnaDisplay(')),context);
+  const data=context.cellarReadingReview([
+    {name:'Newer vessel',reading_at:'2026-11-28T08:00:00Z'},
+    {name:'Older vessel',reading_at:'2026-10-01T08:00:00Z',next_check_at:'2026-10-06T08:00:00Z'},
+    {name:'Undated vessel',reading_at:null},
+    {name:'Warning vessel',reading_at:'2026-11-29T08:00:00Z',guard_state:'warning',guard_messages:['Low fill']},
+  ]);
+  const rows=data.rows.trim().split('\n').map(JSON.parse);
+  assert.equal(data.count,3);
+  assert.deepEqual(rows.map(row=>row[0]),['Warning vessel','Undated vessel','Older vessel','Newer vessel']);
+  assert.equal(rows[0][1],'Low fill');
+  assert.equal(rows[1][2],'No dated reading');
+  assert.equal(rows[2][2],new Intl.DateTimeFormat([],{month:'short',day:'numeric',year:'numeric',timeZone:'Europe/Rome'}).format(Date.parse('2026-10-01T08:00:00Z')));
+});
