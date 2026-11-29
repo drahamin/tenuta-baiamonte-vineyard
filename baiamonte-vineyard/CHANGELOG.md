@@ -1,3 +1,7 @@
+## 1.11.149
+
+- Keep the Today greeting and dashboard on the TV theme background. Weather animation stays on the Weather page.
+
 ## 1.11.148
 
 - Show a review of the last recorded readings in occupied cellar vessels, with guard warnings first.

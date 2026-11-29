@@ -37,7 +37,7 @@ class WeatherAnimationTests(unittest.TestCase):
         self.assertIn("prefers-reduced-motion:reduce", css)
         self.assertIn("weather-effects.js", html)
 
-    def test_tv_today_uses_the_same_live_condition_family(self):
+    def test_tv_weather_page_uses_animation_with_neutral_today_background(self):
         script = (ROOT / "app" / "static" / "display.js").read_text()
         css = (ROOT / "app" / "static" / "display-extra.css").read_text()
         html = (ROOT / "app" / "static" / "display.html").read_text()
@@ -46,6 +46,9 @@ class WeatherAnimationTests(unittest.TestCase):
         self.assertIn("canvas-rain::before{display:none", css)
         self.assertIn("tvStormFlash", css)
         self.assertIn("weather-effects.js", html)
+        self.assertIn('id="tvWeatherPageMotion"', html)
+        self.assertNotIn('id="tvWeatherMotion"', html)
+        self.assertNotIn('data-screen="0"].weather-scene-', css)
 
     def test_pi_zero_tv_uses_cached_assets_and_low_power_weather(self):
         server = (ROOT / "app" / "display_server.py").read_text()
