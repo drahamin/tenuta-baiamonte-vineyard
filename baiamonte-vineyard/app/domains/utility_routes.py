@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 from ..access import authorize, authorize_admin, request_username
 from ..db import fetch_all, fetch_one, transaction
-from ..display_data import system_status_payload
+from ..display_data import battery_runtime_with_recent_load, system_status_payload
 from ..ha_auth import home_assistant_token
 from ..intelligence import record_owner_assisted_cistern_reading
 from ..service import estate_id, json_ready
@@ -172,7 +172,11 @@ def _energy_snapshot(status: dict[str, Any]) -> dict[str, Any]:
     load_row = _entity(rows, "sensor.wifi_din_rail_40a_main_power")
     measured_load = _number(load_row)
     soc_row = _entity(rows, "sensor.baiamonte_can_bank_soc") or _find(rows, ("battery state of charge", "battery soc", "battery level"), ("%",))
-    battery_power = _number(_entity(rows, "sensor.baiamonte_can_bank_power") or _find(rows, ("battery power", "battery charge power", "battery discharge power"), ("W", "kW")))
+    telemetry = status.get("battery_telemetry") or {}
+    battery_power = telemetry.get("power_w") if telemetry else _number(
+        _entity(rows, "sensor.baiamonte_can_bank_power") or _find(rows, ("battery power", "battery charge power", "battery discharge power"), ("W", "kW"))
+    )
+    battery_soc = telemetry.get("soc_pct") if telemetry else _number(soc_row)
     grid_row = _find(rows, ("grid power", "grid import", "utility power"), ("W", "kW"))
     # Missing grid telemetry is unknown, never zero. Retired equipment and a
     # missing commissioned import meter cannot establish that the estate has no
@@ -205,7 +209,7 @@ def _energy_snapshot(status: dict[str, Any]) -> dict[str, Any]:
     return {"pv_power_w": pv, "pv_source": (pv_row or {}).get("source"), "pv_quality": (pv_row or {}).get("quality"),
             "estate_load_w": load, "measured_load_w": measured_load,
             "calculated_load_w": calculated_load, "load_method": load_method, "load_confidence": load_confidence,
-            "load_components": contributors, "battery_soc_pct": _number(soc_row),
+            "load_components": contributors, "battery_soc_pct": battery_soc,
             "battery_power_w": battery_power, "grid_power_w": grid, "generator_power_w": generator,
             "generator_source": generator_source,
             "forecast_remaining_kwh": remaining, "soc_entity": soc_row}
@@ -522,6 +526,10 @@ def solar_workspace() -> dict[str, Any]:
     snapshot = _energy_snapshot(status)
     entities = status.get("solar_entities") or []
     battery_bank = _battery_bank(entities)
+    telemetry = status.get("battery_telemetry")
+    if telemetry:
+        telemetry = battery_runtime_with_recent_load(telemetry)
+        battery_bank.update(telemetry)
     try:
         _record_energy(snapshot)
         settings = _energy_settings()

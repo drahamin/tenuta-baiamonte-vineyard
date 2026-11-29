@@ -14,10 +14,12 @@ views:
               {% set soc = states('sensor.baiamonte_can_bank_soc') %}
               {% set status = states('sensor.baiamonte_can_bank_status') %}
               {% set remaining = states('sensor.baiamonte_can_bank_remaining_energy') %}
+              {% set runtime = states('sensor.baiamonte_can_bank_estimated_runtime') %}
+              {% set power_at = as_timestamp(state_attr('sensor.baiamonte_can_bank_estimated_runtime','power_at'), 0) %}
               **{{ now().strftime('%-I:%M %p') }} · Baiamonte**
 
               🔋 **{{ soc if soc not in ['unknown', 'unavailable'] else '—' }}% · {{ status | replace('_', ' ') | title }}** ·
-              **{{ remaining if remaining not in ['unknown', 'unavailable'] else '—' }} kWh left**
+              **{% if status == 'discharging' and is_number(runtime) and as_timestamp(now()) - power_at < 600 %}~{{ runtime | float | round(0) | int }} h left{% else %}{{ remaining if remaining not in ['unknown', 'unavailable'] else '—' }} kWh left{% endif %}**
           - type: grid
             columns: 3
             square: false
