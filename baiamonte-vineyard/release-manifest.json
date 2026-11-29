@@ -117,7 +117,7 @@
     "app/display_server.py": "e9a7e6f98751a50fe044a8d2e5986abc9553e0e2b12274063a9f46e4a06789df",
     "app/domains/worker_vehicle_presence.py": "8d8a4c499fd4781b0d4940d453756c3d4e7a192379658e1e11bcff2aa08a00ea",
     "app/domains/communications_whatsapp_assistant.py": "12480a9e9e71907228bf3e085ae1811a822b8b8bf8a391fb333cd8b51c06c1ed",
-    "app/static/display-extra.css": "d7cb2e811f7bdfdc7d0b465335cd919917e7df69ee11f2912c36a20d005e1a2e",
+    "app/static/display-extra.css": "a17ad5cc5a92c5ec8fdfeb4a4dadd30a47eab68dc2f4db368150671e0b6510b2",
     "app/static/assets/display-estate-default.css": "1d269d85d8a55c79c92cd25be8b6289c500bd0d89190e155be91ec05f82e39e5",
     "app/domains/camera_preview.py": "38d0e840135434b6f9f107f452c7a451b9dbf63db1db2293f34c2da542f33c71",
     "app/static/assets/tv-config.js": "e6c8c0c5cf7f1c0cb54c8c5b9861dbda08f6d1a9fb81c8047c6119ad612a002c"
