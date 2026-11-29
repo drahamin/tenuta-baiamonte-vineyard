@@ -88,3 +88,12 @@ test('retained picture immediately reflects offline state and changed details',(
  assert.equal(wall.tiles[0].image,image);assert.equal(image.src,'blob:retained');assert.equal(tile.classes.has('unavailable'),true);assert.match(tile.status.textContent,/CAMERA UNAVAILABLE/);assert.match(tile.status.textContent,/BATTERY 80%/);
  draw('main',[camera],'Main');assert.equal(tile.classes.has('unavailable'),false);assert.doesNotMatch(tile.status.textContent,/UNAVAILABLE/);
 });
+
+test('selected main doorbell view requests a derived image without changing other camera requests',async()=>{
+ const urls=[],tile={dataset:{camera:'camera.doorbell',cameraView:'main'},querySelector:()=>({textContent:''}),classList:{add:()=>{},remove:()=>{}}},image={dataset:{},closest:()=>tile};
+ const context={displayTimeZone:'Europe/Rome',screen:3,cameraRefreshSeconds:300,cameraFailureState:new Map(),AbortController,setTimeout:()=>1,clearTimeout:()=>{},URL:{createObjectURL:()=> 'blob:test',revokeObjectURL:()=>{}},fetch:async url=>{urls.push(url);return{ok:true,headers:{get:()=>null},blob:async()=>({})}}};
+ const load=vm.runInNewContext(source.slice(start,end)+';loadCameraTile',context);
+ await load(image,3);assert.match(urls[0],/\&view=main$/);
+ tile.dataset.camera='camera.other';tile.dataset.cameraView='';await load(image,3);assert.doesNotMatch(urls[1],/view=/);
+ assert.equal(image.dataset.responseCapturedAt,'');
+});

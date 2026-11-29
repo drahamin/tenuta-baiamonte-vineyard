@@ -21,6 +21,7 @@ from .display_data import display_payload
 from .config import addon_version, get_settings, runtime_option
 from .db import close_connection_pool
 from .ha_auth import home_assistant_token
+from .domains.camera_preview import main_doorbell_preview
 from .domains.camera_snapshot_evidence import saved_snapshot_evidence, snapshot_evidence, write_saved_snapshot, source_capture_value
 from .intelligence import CISTERN_SNAPSHOT_PATH, VINEYARD_VISUAL_SNAPSHOT_PATH
 
@@ -525,7 +526,21 @@ def traffic_app_proxy(service: str, path: str, request: Request) -> Response:
 
 
 @display_app.get("/api/camera/{entity_id}")
-def camera_snapshot(entity_id: str) -> Response:
+def camera_snapshot(entity_id: str, view: str | None = None) -> Response:
+    if view not in (None, "main"):
+        raise HTTPException(400, "Unsupported camera view")
+    response = _camera_snapshot(entity_id)
+    if view == "main":
+        image = main_doorbell_preview(response.body)
+        if image is not None:
+            headers = {key: value for key, value in response.headers.items()
+                       if key.casefold() not in {"content-length", "content-type"}}
+            headers["X-Baiamonte-Camera-View"] = "main"
+            return Response(image, media_type="image/jpeg", headers=headers)
+    return response
+
+
+def _camera_snapshot(entity_id: str) -> Response:
     """Serve a gentle, cached still without opening parallel Eufy sessions."""
     entity_id = urllib.parse.unquote(entity_id)
     camera_setting = str(runtime_option("tv_camera_entities", get_settings().tv_camera_entities))
