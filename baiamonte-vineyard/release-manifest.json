@@ -1,8 +1,8 @@
 {
   "manifest_schema": 1,
-  "release_id": "baiamonte-tv-intelligence-720p-1.11.135",
-  "release_version": "1.11.135",
-  "reviewed_base_commit": "225282c90706e522807077494e1ffe613e631825",
+  "release_id": "baiamonte-tv-battery-lab-pressure-1.11.136",
+  "release_version": "1.11.136",
+  "reviewed_base_commit": "3f09de4efdd6fc21bdd7e3f6cf4b9ad79af1c65d",
   "expected_entrypoint": [
     "python3",
     "/entrypoint.py"
@@ -14,7 +14,7 @@
     "236_enology_mlf_schema_only.sql"
   ],
   "files": {
-    "app/static/display.html": "c8bd690b8ed2ad4e22af1f994fbca41c3fafa9316d1aa9c4636c2681a7721eda",
+    "app/static/display.html": "c9b726e3dd7e57b72460c938361db60e500cc5174348f0e0907cef77bf4090b4",
     "scripts/garage_tv_rotation.py": "56504766d2333d9b53173c05ca4e0aacfd76d79c82ead39a9c44b79d627b34e0",
     "app/planning_sync.py": "fbfe1e99828ef2c25f9922a4eae38a9c5552046e8f5a189d04cd2ffcd54880d7",
     "app/mcp_server.py": "2ef2d64a3be36bcfc31892bf53e09c56f79a247ab225366ee3defcb1e6611ea5",
@@ -23,7 +23,7 @@
     "entrypoint.py": "7a3c48ea9b0558a3d9d161f10bc74e6c4a72fdc1ce40e6845a2eb360a3cffaad",
     "app/config.py": "bfb880b142ddff1dc0d40137ff58a6c6b7ba74ce163f34e3f97fc3022b2f6a67",
     "app/db.py": "9e2c3d103eb8aced1306b289f05dbadf25dc7bc345f42bd0ba2f209a5ec4af09",
-    "app/display_data.py": "a6dec0cff174e5ae68a951091bb9feb7fde3015c9ba958d418a0e39752deaed8",
+    "app/display_data.py": "880b4cc825175d5e7a037a4aa280426660b6fcc36cb3bcdc18434310cc89bd88",
     "app/display_gateway.py": "2bb19175a820242bc99d348bc14083f02f850d435681d5cda211795cfe00d7a4",
     "app/intelligence.py": "a58d9ef2c3730de89279a77f81b11d3270076d3706dfbf21c900c49374409858",
     "app/main.py": "906db7df449d53712ea7f91c188fd035c70a48482126d8125b91b227159896ab",
@@ -49,9 +49,9 @@
     "db/migrations/232_mobile_intake_source_drafts.sql": "1fac17fcfd633432de592062dc7cc998db85767175aaf965257b3f2385e8ec26",
     "db/migrations/233_mobile_intake_result_upgrade.sql": "dff48185a6e3534f8d6d9f58ddbe058783982fda0a85d6970cbdd7a074ec87e5",
     "db/migrations/234_direct_mobile_sessions.sql": "c6520b208fff4a7fe0c8067fd1287ae5ee53e7bb9b89b6ff424dbb4747657cd6",
-    "config.yaml": "027590dfac83d98e8dd755df196116804206ce6ba7bc015ccd0f3e5b877fe588",
+    "config.yaml": "19bbfc7af6162f877e725527cb43611d2952c6ed64339c6e995f26de189351ae",
     "Dockerfile": "96cdf45df8764d463a3586a9ae381bf1240e91a09429a4c51e9e54b3b11edac2",
-    "CHANGELOG.md": "b85efe54e603cf28a0f5ca4f8d635a4ec6c95d2e3091fb53753a621ba2fbb6e0",
+    "CHANGELOG.md": "3002a369c53c8d056136005d8cbb98d0260fb8812bb32b76b2b63ec22ac09b76",
     "app/domains/enology_process.py": "393c647bde64716ad03394c3415ffa6e1f867aca9dff4b43d292b350d0e141b9",
     "app/domains/laffort_catalog.py": "cece5ac3c8358b071ba5fe5230e8e2a0c10cb40cd059ef07ac1b01726ffe5117",
     "app/static/assets/enology-process.js": "ba0089c19c984d5e584ee118fc5601611eb2321bd0d5f3b423c126a2a7a959b7",
@@ -93,7 +93,7 @@
     "app/mlf_schema.py": "246bd3a49c15503bc577606ce33bbfd5dcbd9f20d99b7163549991ad3068eabe",
     "db/migrations/236_enology_mlf_schema_only.sql": "de8a399b995485b33987fb9d120e3ccd794cf53ea077fc6dbeb0859b3a9d49ce",
     "app/etna.py": "f6f3ed8479fd0ad269d0e8e307ca1752b02ba067c5b62c2759228793a397b969",
-    "app/static/display.js": "3c4cca06a6b4e7e1f1664b6ac904735cd770537c7b1ed582d18b0e9b66cb5cca",
+    "app/static/display.js": "5977fa040f1539fad5c6f8f80b1d93fad1985321bcf6d0978c6c358554dd1c06",
     "app/domains/cistern_reference.py": "03fe7a2d5b0c1bfd3bccf4fab586d619e94a672539ddefba0c3f742591af0cfd",
     "app/intake_scope.py": "561199739850382d8385ab2aee2b96cfee7f7baa53af18d52a26bc13f5321ee2",
     "app/static/assets/utilities.js": "0e81d7c6ae1ddc4ecae78b83839410ec9b1de6f4bcd3108d29adc9650e26b70a",
@@ -112,7 +112,7 @@
     "app/display_server.py": "79063a5b0ef08ee954bda516a96c3961313bc740ac618a9ddfa85f1a190b8a62",
     "app/domains/worker_vehicle_presence.py": "8d8a4c499fd4781b0d4940d453756c3d4e7a192379658e1e11bcff2aa08a00ea",
     "app/domains/communications_whatsapp_assistant.py": "12480a9e9e71907228bf3e085ae1811a822b8b8bf8a391fb333cd8b51c06c1ed",
-    "app/static/display-extra.css": "fec47a61c72afc3832a0dea5ed7b72d17e91c4cc70d3b6533d94d93f34a883e8"
+    "app/static/display-extra.css": "df3dd78541a0aa6bb349ce847d6268e1639ee75fb86b67fb82f835699c641122"
   },
   "migration_dispositions": [
     {

@@ -1,3 +1,8 @@
+## 1.11.136
+
+- Show battery charge, measured power and estimated discharge runtime on TV Today.
+- Show each sample from the newest laboratory date and make disease-pressure gauges and data freshness readable.
+
 ## 1.11.135
 
 - Fit the full Harvest projection card on 720p TV displays.
