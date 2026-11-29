@@ -1,3 +1,7 @@
+## 1.11.141
+
+- Move Production capability below the tank cards in Cellar.
+
 ## 1.11.140
 
 - Correct the MariaDB migration grammar for the separate Palmento vessel records discovered during the 1.11.139 live rollout; no cellar data was changed by the failed migration attempt.
