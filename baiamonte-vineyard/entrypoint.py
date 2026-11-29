@@ -20,6 +20,7 @@ approved_migrations = [
     "233_mobile_intake_result_upgrade.sql",
     # Schema only: retired 235 is preserved for audit and never replayed.
     "236_enology_mlf_schema_only.sql",
+    "237_separate_grecanico_demijohn_placements.sql",
 ]
 if options.get("mobile_site_session_schema_enabled") is True:
     approved_migrations.append("234_direct_mobile_sessions.sql")

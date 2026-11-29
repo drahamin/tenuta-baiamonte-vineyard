@@ -33,7 +33,8 @@ EXPECTED_MIGRATIONS = (
 )
 MOBILE_SESSION_MIGRATION = "234_direct_mobile_sessions.sql"
 ENOLOGY_MLF_MIGRATION = MLF_SCHEMA_MIGRATION
-REVIEWED_MIGRATIONS = EXPECTED_MIGRATIONS + (MOBILE_SESSION_MIGRATION, ENOLOGY_MLF_MIGRATION)
+CELLAR_PLACEMENT_MIGRATION = "237_separate_grecanico_demijohn_placements.sql"
+REVIEWED_MIGRATIONS = EXPECTED_MIGRATIONS + (MOBILE_SESSION_MIGRATION, ENOLOGY_MLF_MIGRATION, CELLAR_PLACEMENT_MIGRATION)
 EXPECTED_MOBILE_SESSION_COLUMNS = (
     ("token_hash", "char(64)", "NO"),
     ("ha_user_id", "varchar(128)", "NO"),
@@ -266,7 +267,7 @@ def _mobile_session_schema_enabled() -> bool:
 
 
 def _expected_release_migrations() -> tuple[str, ...]:
-    return EXPECTED_MIGRATIONS + (ENOLOGY_MLF_MIGRATION,) + ((MOBILE_SESSION_MIGRATION,) if _mobile_session_schema_enabled() else ())
+    return EXPECTED_MIGRATIONS + (ENOLOGY_MLF_MIGRATION, CELLAR_PLACEMENT_MIGRATION) + ((MOBILE_SESSION_MIGRATION,) if _mobile_session_schema_enabled() else ())
 
 
 def _collect_mobile_schema_with_cursor(cursor: Any, database: str) -> dict[str, Any]:

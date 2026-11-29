@@ -41,6 +41,7 @@ def test_intake_release_sets_exact_migration_allowlist_before_app_imports():
     assert source.index('os.environ["BAIAMONTE_MIGRATION_ALLOWLIST"]') < source.index("from app.fully_kiosk")
     assert '"232_mobile_intake_source_drafts.sql"' in source
     assert '"233_mobile_intake_result_upgrade.sql"' in source
+    assert '"237_separate_grecanico_demijohn_placements.sql"' in source
     assert 'if options.get("mobile_site_session_schema_enabled") is True:' in source
     assert 'approved_migrations.append("234_direct_mobile_sessions.sql")' in source
     assert '"233_mobile_directory_projection.sql"' not in source

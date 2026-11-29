@@ -1,3 +1,9 @@
+## 1.11.139
+
+- Record the three Grecanico demijohns as separate 95%-full physical vessels at Baiamonte Palmento instead of one 275 L aggregate.
+- Add multi-vessel wine-lot placements so TV and Vineyard records use each vessel's own volume and readings without copying the whole lot into every container.
+- Reconcile the Palmento's separate 300 L Grenache 2025 tank and the 200 L Nerello 2026 tail held in a separate 300 L tank.
+
 ## 1.11.138
 
 - Report provider failures, keep diagnostic and communications details out of TV feeds, and time display payload generation.
