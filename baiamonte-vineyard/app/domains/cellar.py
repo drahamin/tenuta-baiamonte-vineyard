@@ -27,17 +27,23 @@ def update_tank_details(tank: dict[str, Any], payload: dict[str, Any], actor: st
     )
     name = str(payload.get("name") or tank.get("name") or code).strip()
     if not code or len(code) > 60:
-        raise ValueError("Tank code is required and must be 60 characters or fewer")
+        raise ValueError("Vessel code is required and must be 60 characters or fewer")
     if not name or len(name) > 160:
-        raise ValueError("Tank name is required and must be 160 characters or fewer")
+        raise ValueError("Vessel name is required and must be 160 characters or fewer")
     try:
         capacity = float(payload.get("capacity_l"))
     except (TypeError, ValueError) as error:
-        raise ValueError("Enter a valid tank capacity") from error
+        raise ValueError("Enter a valid vessel capacity") from error
     if not 0 < capacity <= 100000:
-        raise ValueError("Tank capacity must be between 0 and 100,000 L")
+        raise ValueError("Vessel capacity must be between 0 and 100,000 L")
     active_lot = fetch_one(
-        "SELECT COALESCE(volume_l,initial_l,0) volume_l FROM wine_lots WHERE estate_id=%s AND current_container_id=%s ORDER BY started_at DESC,id DESC LIMIT 1",
+        "SELECT CASE WHEN p.id IS NOT NULL THEN COALESCE(p.recorded_volume_l,cp.manual_volume_l,0) "
+        "ELSE COALESCE(w.volume_l,w.initial_l,cp.manual_volume_l,0) END volume_l "
+        "FROM cellar_containers c "
+        "LEFT JOIN cellar_lot_placements p ON p.id=(SELECT p2.id FROM cellar_lot_placements p2 WHERE p2.estate_id=c.estate_id AND p2.container_id=c.id AND p2.released_at IS NULL ORDER BY p2.placed_at DESC,p2.id DESC LIMIT 1) "
+        "LEFT JOIN wine_lots w ON w.id=COALESCE(p.wine_lot_id,(SELECT w2.id FROM wine_lots w2 WHERE w2.estate_id=c.estate_id AND w2.current_container_id=c.id ORDER BY w2.started_at DESC,w2.id DESC LIMIT 1)) "
+        "LEFT JOIN cellar_control_profiles cp ON cp.estate_id=c.estate_id AND cp.container_id=c.id "
+        "WHERE c.estate_id=%s AND c.id=%s",
         (estate_id(), tank["id"]),
     ) or {}
     volume = float(active_lot.get("volume_l") or 0)

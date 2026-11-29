@@ -148,23 +148,29 @@ def _live_cellar_dashboard(year: int, settings: Settings) -> dict[str, Any]:
     season_id = season.get("id", "")
     tanks = fetch_all(
         "SELECT c.id,c.code,c.name,c.container_type,c.material,c.capacity_l,c.location,c.notes,c.sensor_entity_id,c.status,"
-        "w.id wine_lot_id,w.code lot_code,w.name lot_name,ws.vintage_year,COALESCE(w.stage,cp.manual_stage) stage,COALESCE(w.volume_l,cp.manual_volume_l) volume_l,COALESCE(w.variety_summary,cp.manual_contents) variety_summary,cp.wine_color,w.started_at,"
-        "COALESCE((SELECT f.temp_c FROM fermentation_observations f WHERE f.wine_lot_id=w.id AND f.temp_c IS NOT NULL ORDER BY f.observed_at DESC LIMIT 1),cp.manual_temp_c) temp_c,"
-        "COALESCE((SELECT f.density_sg FROM fermentation_observations f WHERE f.wine_lot_id=w.id AND f.density_sg IS NOT NULL ORDER BY f.observed_at DESC LIMIT 1),cp.manual_density_sg) density_sg,"
-        "COALESCE((SELECT f.brix FROM fermentation_observations f WHERE f.wine_lot_id=w.id AND f.brix IS NOT NULL ORDER BY f.observed_at DESC LIMIT 1),cp.manual_brix) brix,"
-        "COALESCE((SELECT f.babo FROM fermentation_observations f WHERE f.wine_lot_id=w.id AND f.babo IS NOT NULL ORDER BY f.observed_at DESC LIMIT 1),cp.manual_babo) babo,"
-        "COALESCE((SELECT f.ph FROM fermentation_observations f WHERE f.wine_lot_id=w.id AND f.ph IS NOT NULL ORDER BY f.observed_at DESC LIMIT 1),cp.manual_ph) ph,"
-        "COALESCE((SELECT f.observed_at FROM fermentation_observations f WHERE f.wine_lot_id=w.id ORDER BY f.observed_at DESC LIMIT 1),cp.manual_reading_at) reading_at,"
+        "w.id wine_lot_id,w.code lot_code,w.name lot_name,ws.vintage_year,COALESCE(w.stage,cp.manual_stage) stage,"
+        "CASE WHEN lp.id IS NOT NULL THEN COALESCE(lp.recorded_volume_l,cp.manual_volume_l) ELSE COALESCE(w.volume_l,cp.manual_volume_l) END volume_l,"
+        "lp.volume_status placement_volume_status,COALESCE(w.variety_summary,cp.manual_contents) variety_summary,cp.wine_color,w.started_at,"
+        "CASE WHEN lp.id IS NOT NULL THEN cp.manual_temp_c ELSE COALESCE((SELECT f.temp_c FROM fermentation_observations f WHERE f.wine_lot_id=w.id AND f.temp_c IS NOT NULL ORDER BY f.observed_at DESC LIMIT 1),cp.manual_temp_c) END temp_c,"
+        "CASE WHEN lp.id IS NOT NULL THEN cp.manual_density_sg ELSE COALESCE((SELECT f.density_sg FROM fermentation_observations f WHERE f.wine_lot_id=w.id AND f.density_sg IS NOT NULL ORDER BY f.observed_at DESC LIMIT 1),cp.manual_density_sg) END density_sg,"
+        "CASE WHEN lp.id IS NOT NULL THEN cp.manual_brix ELSE COALESCE((SELECT f.brix FROM fermentation_observations f WHERE f.wine_lot_id=w.id AND f.brix IS NOT NULL ORDER BY f.observed_at DESC LIMIT 1),cp.manual_brix) END brix,"
+        "CASE WHEN lp.id IS NOT NULL THEN cp.manual_babo ELSE COALESCE((SELECT f.babo FROM fermentation_observations f WHERE f.wine_lot_id=w.id AND f.babo IS NOT NULL ORDER BY f.observed_at DESC LIMIT 1),cp.manual_babo) END babo,"
+        "CASE WHEN lp.id IS NOT NULL THEN cp.manual_ph ELSE COALESCE((SELECT f.ph FROM fermentation_observations f WHERE f.wine_lot_id=w.id AND f.ph IS NOT NULL ORDER BY f.observed_at DESC LIMIT 1),cp.manual_ph) END ph,"
+        "CASE WHEN lp.id IS NOT NULL THEN cp.manual_reading_at ELSE COALESCE((SELECT f.observed_at FROM fermentation_observations f WHERE f.wine_lot_id=w.id ORDER BY f.observed_at DESC LIMIT 1),cp.manual_reading_at) END reading_at,"
         "(SELECT f.next_check_at FROM fermentation_observations f WHERE f.wine_lot_id=w.id ORDER BY f.observed_at DESC LIMIT 1) next_check_at,"
         "COALESCE(cp.reading_mode,'manual') reading_mode,COALESCE(cp.sensor_status,'not_configured') sensor_status,"
         "cp.last_maintenance_at,cp.next_maintenance_at,cp.maintenance_notes "
-        "FROM cellar_containers c LEFT JOIN wine_lots w ON w.id=("
+        "FROM cellar_containers c LEFT JOIN cellar_lot_placements lp ON lp.id=("
+        "SELECT lp2.id FROM cellar_lot_placements lp2 JOIN wine_lots lw ON lw.id=lp2.wine_lot_id "
+        "WHERE lp2.estate_id=c.estate_id AND lp2.container_id=c.id AND lp2.released_at IS NULL AND (%s=%s OR lw.season_id=%s) "
+        "ORDER BY lp2.placed_at DESC,lp2.id DESC LIMIT 1) "
+        "LEFT JOIN wine_lots w ON w.id=COALESCE(lp.wine_lot_id,("
         "SELECT wx.id FROM wine_lots wx WHERE wx.current_container_id=c.id AND (%s=%s OR wx.season_id=%s) "
-        "ORDER BY wx.started_at DESC,wx.id DESC LIMIT 1) "
+        "ORDER BY wx.started_at DESC,wx.id DESC LIMIT 1)) "
         "LEFT JOIN seasons ws ON ws.id=w.season_id "
         "LEFT JOIN cellar_control_profiles cp ON cp.container_id=c.id AND cp.estate_id=c.estate_id "
         "WHERE c.estate_id=%s AND c.active=1 ORDER BY c.code",
-        (year, date.today().year, season_id, estate_id()),
+        (year, date.today().year, season_id, year, date.today().year, season_id, estate_id()),
     )
     for tank in tanks:
         capacity = float(tank.get("capacity_l") or 0)
@@ -584,7 +590,19 @@ def save_manual_tank_reading(container_id: str, request: Request, payload: dict[
     with transaction() as (_, cursor):
         if lot:
             lot_stage = stage if stage in WINE_LOT_STAGES else None
-            cursor.execute("UPDATE wine_lots SET current_container_id=%s,volume_l=COALESCE(%s,volume_l),stage=COALESCE(%s,stage) WHERE id=%s AND estate_id=%s", (container_id, volume, lot_stage, wine_lot_id, estate_id()))
+            cursor.execute(
+                "SELECT id FROM cellar_lot_placements WHERE estate_id=%s AND wine_lot_id=%s AND container_id=%s AND released_at IS NULL ORDER BY placed_at DESC,id DESC LIMIT 1",
+                (estate_id(), wine_lot_id, container_id),
+            )
+            placement = cursor.fetchone()
+            if placement:
+                cursor.execute(
+                    "UPDATE cellar_lot_placements SET recorded_volume_l=COALESCE(%s,recorded_volume_l),volume_status=CASE WHEN %s IS NULL THEN volume_status ELSE 'measured' END WHERE id=%s",
+                    (volume, volume, placement["id"]),
+                )
+                cursor.execute("UPDATE wine_lots SET stage=COALESCE(%s,stage) WHERE id=%s AND estate_id=%s", (lot_stage, wine_lot_id, estate_id()))
+            else:
+                cursor.execute("UPDATE wine_lots SET current_container_id=%s,volume_l=COALESCE(%s,volume_l),stage=COALESCE(%s,stage) WHERE id=%s AND estate_id=%s", (container_id, volume, lot_stage, wine_lot_id, estate_id()))
             cursor.execute("UPDATE cellar_containers SET status='in_use' WHERE id=%s AND estate_id=%s", (container_id, estate_id()))
         cursor.execute(
             "INSERT INTO cellar_control_profiles (id,estate_id,container_id,reading_mode,sensor_status,manual_contents,wine_color,manual_volume_l,manual_stage,manual_temp_c,manual_density_sg,manual_brix,manual_babo,manual_ph,manual_reading_at,manual_updated_at,updated_by) "

@@ -1013,20 +1013,26 @@ def _build_display_payload(year: int | None = None) -> dict[str, Any]:
     else:
         cellar_tanks = fetch_all(
             "SELECT c.id,c.code,c.name,c.container_type,c.material,c.capacity_l,c.sensor_entity_id,c.status,"
-            "w.id wine_lot_id,w.code lot_code,w.name lot_name,w.fruit_kg,COALESCE(w.stage,cp.manual_stage) stage,COALESCE(w.volume_l,cp.manual_volume_l) volume_l,COALESCE(w.variety_summary,cp.manual_contents) variety_summary,cp.wine_color,w.started_at,"
-            "COALESCE((SELECT f.temp_c FROM fermentation_observations f WHERE f.wine_lot_id=w.id AND f.temp_c IS NOT NULL ORDER BY f.observed_at DESC LIMIT 1),cp.manual_temp_c) temp_c,"
-            "COALESCE((SELECT f.density_sg FROM fermentation_observations f WHERE f.wine_lot_id=w.id AND f.density_sg IS NOT NULL ORDER BY f.observed_at DESC LIMIT 1),cp.manual_density_sg) density_sg,"
-            "COALESCE((SELECT f.brix FROM fermentation_observations f WHERE f.wine_lot_id=w.id AND f.brix IS NOT NULL ORDER BY f.observed_at DESC LIMIT 1),cp.manual_brix) brix,"
-            "COALESCE((SELECT f.ph FROM fermentation_observations f WHERE f.wine_lot_id=w.id AND f.ph IS NOT NULL ORDER BY f.observed_at DESC LIMIT 1),cp.manual_ph) ph,"
-            "COALESCE((SELECT f.observed_at FROM fermentation_observations f WHERE f.wine_lot_id=w.id ORDER BY f.observed_at DESC LIMIT 1),cp.manual_reading_at) reading_at,"
+            "w.id wine_lot_id,w.code lot_code,w.name lot_name,w.fruit_kg,COALESCE(w.stage,cp.manual_stage) stage,"
+            "CASE WHEN lp.id IS NOT NULL THEN COALESCE(lp.recorded_volume_l,cp.manual_volume_l) ELSE COALESCE(w.volume_l,cp.manual_volume_l) END volume_l,"
+            "lp.volume_status placement_volume_status,COALESCE(w.variety_summary,cp.manual_contents) variety_summary,cp.wine_color,w.started_at,"
+            "CASE WHEN lp.id IS NOT NULL THEN cp.manual_temp_c ELSE COALESCE((SELECT f.temp_c FROM fermentation_observations f WHERE f.wine_lot_id=w.id AND f.temp_c IS NOT NULL ORDER BY f.observed_at DESC LIMIT 1),cp.manual_temp_c) END temp_c,"
+            "CASE WHEN lp.id IS NOT NULL THEN cp.manual_density_sg ELSE COALESCE((SELECT f.density_sg FROM fermentation_observations f WHERE f.wine_lot_id=w.id AND f.density_sg IS NOT NULL ORDER BY f.observed_at DESC LIMIT 1),cp.manual_density_sg) END density_sg,"
+            "CASE WHEN lp.id IS NOT NULL THEN cp.manual_brix ELSE COALESCE((SELECT f.brix FROM fermentation_observations f WHERE f.wine_lot_id=w.id AND f.brix IS NOT NULL ORDER BY f.observed_at DESC LIMIT 1),cp.manual_brix) END brix,"
+            "CASE WHEN lp.id IS NOT NULL THEN cp.manual_ph ELSE COALESCE((SELECT f.ph FROM fermentation_observations f WHERE f.wine_lot_id=w.id AND f.ph IS NOT NULL ORDER BY f.observed_at DESC LIMIT 1),cp.manual_ph) END ph,"
+            "CASE WHEN lp.id IS NOT NULL THEN cp.manual_reading_at ELSE COALESCE((SELECT f.observed_at FROM fermentation_observations f WHERE f.wine_lot_id=w.id ORDER BY f.observed_at DESC LIMIT 1),cp.manual_reading_at) END reading_at,"
             "(SELECT f.next_check_at FROM fermentation_observations f WHERE f.wine_lot_id=w.id ORDER BY f.observed_at DESC LIMIT 1) next_check_at,"
             "COALESCE(cp.reading_mode,'manual') reading_mode,COALESCE(cp.sensor_status,'not_configured') sensor_status "
-            "FROM cellar_containers c LEFT JOIN wine_lots w ON w.id=("
+            "FROM cellar_containers c LEFT JOIN cellar_lot_placements lp ON lp.id=("
+            "SELECT lp2.id FROM cellar_lot_placements lp2 JOIN wine_lots lw ON lw.id=lp2.wine_lot_id "
+            "WHERE lp2.estate_id=c.estate_id AND lp2.container_id=c.id AND lp2.released_at IS NULL AND lw.season_id=%s "
+            "ORDER BY lp2.placed_at DESC,lp2.id DESC LIMIT 1) "
+            "LEFT JOIN wine_lots w ON w.id=COALESCE(lp.wine_lot_id,("
             "SELECT wx.id FROM wine_lots wx WHERE wx.current_container_id=c.id AND wx.season_id=%s "
-            "ORDER BY wx.started_at DESC,wx.id DESC LIMIT 1) "
+            "ORDER BY wx.started_at DESC,wx.id DESC LIMIT 1)) "
             "LEFT JOIN cellar_control_profiles cp ON cp.container_id=c.id AND cp.estate_id=c.estate_id "
             "WHERE c.estate_id=%s AND c.active=1 ORDER BY c.code",
-            (season_id, estate_id()),
+            (season_id, season_id, estate_id()),
         )
         for tank in cellar_tanks:
             capacity = float(tank.get("capacity_l") or 0)

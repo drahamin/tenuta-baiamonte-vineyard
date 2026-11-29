@@ -172,6 +172,6 @@ def test_release_contains_prominent_designation_planner_and_reconciliation_evide
 
 def test_tv_cellar_hides_empty_containers_and_prioritizes_full_ones():
     script = (ROOT / "app/static/display.js").read_text()
-    assert "allTanks.filter(tank=>Number(tank.volume_l||0)>0||Number(tank.level_pct||0)>0)" in script
+    assert "allTanks.filter(tank=>Number(tank.volume_l||0)>0||Number(tank.level_pct||0)>0||(tank.wine_lot_id&&String(tank.status||'').toLowerCase()==='in_use'))" in script
     assert "Number(b.level_pct||0)-Number(a.level_pct||0)" in script
     assert "empty containers hidden" in script
