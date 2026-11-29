@@ -41,6 +41,83 @@ from .domains.mobile_weather_reports import build_station_evidence
 ACCESS_CAMERA_TERMS = ("gate", "door", "entrance", "entry", "driveway", "access", "parking", "cancello", "porta", "ingresso", "parcheggio")
 
 
+def display_battery(states: dict[str, dict[str, Any]], now: datetime | None = None) -> dict[str, Any]:
+    """Read the Felicity bank directly and estimate runtime at its current discharge."""
+    def reading(suffix: str) -> float | None:
+        state = states.get(f"sensor.baiamonte_can_bank_{suffix}")
+        if not state or not home_assistant_state_is_fresh(state, now=now):
+            return None
+        try:
+            value = float(state["state"])
+        except (KeyError, TypeError, ValueError):
+            return None
+        return value if math.isfinite(value) else None
+
+    soc = reading("soc")
+    power = reading("power")
+    remaining = reading("remaining_energy")
+    runtime = remaining * 1000 / power if remaining is not None and remaining >= 0 and power is not None and power >= 1 else None
+    return {"soc_pct": soc if soc is not None and 0 <= soc <= 100 else None, "power_w": power, "runtime_hours": runtime}
+
+
+def display_pressure_freshness(pressure: dict[str, Any], now: datetime | None = None) -> dict[str, Any]:
+    snapshot = pressure.get("input_snapshot") or {}
+    if isinstance(snapshot, str):
+        try:
+            snapshot = json.loads(snapshot)
+        except ValueError:
+            snapshot = {}
+    if not isinstance(snapshot, dict):
+        snapshot = {}
+
+    def utc_timestamp(value: Any) -> datetime | None:
+        try:
+            timestamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return timestamp.replace(tzinfo=timezone.utc) if timestamp.tzinfo is None else timestamp
+
+    assessed = utc_timestamp(pressure.get("assessed_at"))
+    observed = utc_timestamp(snapshot.get("weather_latest_at"))
+    checked = now or datetime.now(timezone.utc)
+    return {
+        "assessed_at": assessed,
+        "weather_at": observed,
+        "current": (
+            assessed is not None and observed is not None
+            and 0 <= (checked - assessed).total_seconds() <= 2 * 3600
+            and 0 <= (checked - observed).total_seconds() <= 2 * 3600
+        ),
+        "scouting_count": len(snapshot.get("scouting") or []),
+    }
+
+
+def display_lab_samples(estate: str) -> list[dict[str, Any]]:
+    samples = fetch_all(
+        "SELECT s.id,s.sample_name,s.sample_type,s.lab_date,s.needs_review,"
+        "r.review_status,r.decision_action,r.next_check_at,r.enologist_approval_required,r.approved_by "
+        "FROM lab_samples s LEFT JOIN lab_reviews r ON r.sample_id=s.id "
+        "WHERE s.estate_id=%s AND s.lab_date=(SELECT MAX(lab_date) FROM lab_samples WHERE estate_id=%s) "
+        "ORDER BY s.sample_name,s.id",
+        (estate, estate),
+    )
+    if not samples:
+        return []
+    placeholders = ",".join(["%s"] * len(samples))
+    results = fetch_all(
+        "SELECT sample_id,analyte_name,numeric_value,text_value,unit,flag FROM lab_results "
+        f"WHERE sample_id IN ({placeholders}) "
+        "ORDER BY CASE WHEN flag IN ('high','low','review') THEN 0 ELSE 1 END,analyte_name",
+        tuple(sample["id"] for sample in samples),
+    )
+    by_sample: dict[str, list[dict[str, Any]]] = {sample["id"]: [] for sample in samples}
+    for result in results:
+        by_sample[result["sample_id"]].append(result)
+    for sample in samples:
+        sample["results"] = by_sample[sample["id"]]
+    return samples
+
+
 def _communications_review_condition(alias: str = "i") -> str:
     """Keep the TV review column limited to items that still need a person."""
     base_external_id = f"SUBSTRING_INDEX({alias}.external_id,':',1)"
@@ -266,7 +343,7 @@ def _load_home_assistant_display_data() -> dict[str, Any]:
     # provides deduplication, survives temporary Google outages and reports a
     # genuine successful sync instead of merely finding an entity name.
     planning = planning_view()
-    return {"available": True, "solar_available": bool(current or forecast_today), "current_power": current, "current_power_is_forecast": solar["current_power_is_forecast"], "energy_today": today, "forecast_energy_today": forecast_today, "forecast_energy_remaining": solar["forecast_energy_remaining"], "forecast_energy_tomorrow": solar["forecast_energy_tomorrow"], "forecast_range_today": solar["forecast_range_today"], "forecast_range_remaining": solar["forecast_range_remaining"], "forecast_range_tomorrow": solar["forecast_range_tomorrow"], "solar_forecast": forecast_points, "local_solar_forecast": solar["local_forecast"], "solar_sources": {"actual": solar["actual_source"], "forecast": solar["forecast_source"], "forecast_available": solar["forecast_available"]}, "inventory": home_assistant_inventory(states), "power_indicators": power_indicators, "water_entities": estate_utility_entities(states, "water"), "solar_entities": estate_utility_entities(states, "solar"), "network_equipment": network_equipment, "network_entities": network_operations_entities(states), "camera_health": camera_health_inventory(states), "lte_status": lte_status, "cameras": cameras, "camera_pages": camera_pages, "entrance_cameras": entrance_cameras, "vineyard_cameras": vineyard_cameras, "live_weather": live_weather, "weather_station_reports": station_report_evidence, "weather_station_capabilities": {"resolved_entities": weather_entities, "leaf_wetness": "active" if live_weather.get("leaf_wetness_pct") is not None else "ready_for_gw2000_sensor", "forecast_entity_available": preferred_weather in weather_ids if preferred_weather else False}, "weather_forecast": forecast_rows[:7], "weather_forecast_entity": preferred_weather, "media": find_baiamonte_media(states), "planning": planning, "cellar_sensor_states": cellar_sensor_states}
+    return {"available": True, "battery": display_battery(state_map), "solar_available": bool(current or forecast_today), "current_power": current, "current_power_is_forecast": solar["current_power_is_forecast"], "energy_today": today, "forecast_energy_today": forecast_today, "forecast_energy_remaining": solar["forecast_energy_remaining"], "forecast_energy_tomorrow": solar["forecast_energy_tomorrow"], "forecast_range_today": solar["forecast_range_today"], "forecast_range_remaining": solar["forecast_range_remaining"], "forecast_range_tomorrow": solar["forecast_range_tomorrow"], "solar_forecast": forecast_points, "local_solar_forecast": solar["local_forecast"], "solar_sources": {"actual": solar["actual_source"], "forecast": solar["forecast_source"], "forecast_available": solar["forecast_available"]}, "inventory": home_assistant_inventory(states), "power_indicators": power_indicators, "water_entities": estate_utility_entities(states, "water"), "solar_entities": estate_utility_entities(states, "solar"), "network_equipment": network_equipment, "network_entities": network_operations_entities(states), "camera_health": camera_health_inventory(states), "lte_status": lte_status, "cameras": cameras, "camera_pages": camera_pages, "entrance_cameras": entrance_cameras, "vineyard_cameras": vineyard_cameras, "live_weather": live_weather, "weather_station_reports": station_report_evidence, "weather_station_capabilities": {"resolved_entities": weather_entities, "leaf_wetness": "active" if live_weather.get("leaf_wetness_pct") is not None else "ready_for_gw2000_sensor", "forecast_entity_available": preferred_weather in weather_ids if preferred_weather else False}, "weather_forecast": forecast_rows[:7], "weather_forecast_entity": preferred_weather, "media": find_baiamonte_media(states), "planning": planning, "cellar_sensor_states": cellar_sensor_states}
 
 
 # Home Assistant's full state inventory and daily forecast are shared by the
@@ -1011,6 +1088,7 @@ def _build_display_payload(year: int | None = None) -> dict[str, Any]:
         "estate": {**estate, **vineyard, "variety_count": varieties, "location": "Contrada Baiamonte · Randazzo · Etna", "official_registered_vineyard_area_ha": official_facts["vineyard"].get("official_current_area_ha"), "working_planted_area_ha": official_facts["vineyard"].get("working_planted_area_ha"), "area_basis": official_facts["vineyard"].get("source")},
         "official_facts": official_facts,
         "vineyard_stage": vineyard_stage,
+        "battery": home_assistant.get("battery", {}),
         "solar": {
             "available": home_assistant.get("solar_available", False),
             "current_power": home_assistant.get("current_power"),
@@ -1126,11 +1204,13 @@ def _build_display_payload(year: int | None = None) -> dict[str, Any]:
         "cellar": {"year": year, "demo": cellar_demo, "tanks": cellar_tanks, "processes": cellar_processes, "guardrails": cellar_guardrails(settings), "guard_alerts": cellar_guard_alerts},
         "pressure": latest_pressure,
         "pressure_history": pressure_history,
+        "pressure_freshness": display_pressure_freshness(latest_pressure[0]) if latest_pressure else {},
         "labs": {"queue": fetch_all(
             "SELECT sample_id id,CONCAT(UPPER(LEFT(sample_type,1)),SUBSTRING(sample_type,2),' sample') sample_name,sample_type,flagged_results,review_status,lab_date "
             "FROM v_lab_decision_queue WHERE estate_id=%s AND (flagged_results>0 OR review_status IN ('decision_needed','reviewing')) ORDER BY lab_date DESC LIMIT 6",
             (estate_id(),),
-        ), "latest": latest_lab, "latest_results": latest_lab_results, "suggestion": lab_suggestion},
+        ), "latest": latest_lab, "latest_results": latest_lab_results, "suggestion": lab_suggestion,
+            "samples": display_lab_samples(estate_id())},
         "weather": fetch_all(
             "SELECT YEAR(weather_date) weather_year,MONTH(weather_date) weather_month,AVG(temp_avg_c) temp_avg_c,AVG(dew_point_avg_c) dew_point_avg_c,AVG(vpd_avg_kpa) vpd_avg_kpa,AVG(leaf_wetness_avg_pct) leaf_wetness_avg_pct,SUM(COALESCE(rain_mm,0)) rain_mm,MAX(rain_rate_max_mm_h) rain_rate_max_mm_h,AVG(soil_temp_avg_c) soil_temp_avg_c "
             "FROM weather_daily WHERE estate_id=%s AND YEAR(weather_date) BETWEEN %s AND %s GROUP BY YEAR(weather_date),MONTH(weather_date) ORDER BY weather_year,weather_month",

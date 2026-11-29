@@ -27,9 +27,9 @@ class Release112TvCellarTests(unittest.TestCase):
         self.assertIn(".tv-harvest-three", css)
         self.assertIn(".tv-pressure-roll svg", css)
         self.assertIn(".pressure .pressure-scale{", css)
-        self.assertIn("font:700 clamp(5px,.32vw,7px)/1", css)
+        self.assertIn("font:700 clamp(8px,.54vw,19px)/1", css)
         self.assertIn(".pressure .pressure-scale b{display:block;font:inherit", css)
-        self.assertIn("max-height:clamp(46px,5.6vh,92px)", css)
+        self.assertIn("grid-template-rows:auto auto minmax(0,1fr) auto", css)
 
     def test_physical_vessel_type_and_process_stage_are_independent(self) -> None:
         dashboard = (ROOT / "app" / "static" / "app.js").read_text(encoding="utf-8")

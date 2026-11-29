@@ -57,12 +57,14 @@ class EarthquakeAlertTests(unittest.TestCase):
         self.assertIn("RECENT EVENT", tv_js)
         self.assertIn("'TODAY'", tv_js)
 
-    def test_tv_pressure_shows_lead_risk_action_and_progression(self) -> None:
+    def test_tv_pressure_shows_freshness_lead_risk_and_progression(self) -> None:
         tv_js = (ROOT / "app/static/display.js").read_text()
         tv_css = (ROOT / "app/static/display-extra.css").read_text()
-        self.assertIn("LEAD CURRENT RISK", tv_js)
+        self.assertIn("LEAD SCREENING RISK", tv_js)
+        self.assertIn("LAST SCREENING · STALE DATA", tv_js)
         self.assertIn("suggested_action", tv_js)
-        self.assertIn("Agronomist review pending", tv_js)
+        self.assertIn("No recent scouting evidence", tv_js)
+        self.assertIn("tv-risk-gauge", tv_css)
         self.assertNotIn("Agronomist and Enologist review pending", tv_js)
         self.assertNotIn("Sebastian review pending", tv_js)
         self.assertIn("tv-pressure-grid", tv_css)
