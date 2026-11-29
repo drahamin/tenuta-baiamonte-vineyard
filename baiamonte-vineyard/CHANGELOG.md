@@ -1,3 +1,7 @@
+## 1.11.145
+
+- Fit all 15 display tabs at 1080p by giving wider labels more room.
+
 ## 1.11.144
 
 - Add the Spaces camera page with Cistern Internal featured alongside Solar Room and Generator Room.

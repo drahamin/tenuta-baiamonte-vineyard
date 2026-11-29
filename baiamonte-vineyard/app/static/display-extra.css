@@ -259,7 +259,7 @@ header{height:10vh;min-height:72px}main{height:81vh;padding-left:3.2vw;padding-r
     gap:.45vw;padding:.1vh 3.2vw;
   }
   nav[aria-label="Display pages"]>button{
-    flex:1 1 0;min-width:0;min-height:32px;padding:5px .1vw;
+    flex:1 1 auto;min-width:0;min-height:32px;padding:5px .1vw;overflow:hidden;text-overflow:ellipsis;
     font-size:clamp(12px,.68vw,24px);white-space:nowrap;
   }
   nav[aria-label="Display pages"]>button[hidden]{display:none}
