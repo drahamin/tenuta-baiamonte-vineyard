@@ -224,14 +224,14 @@ async function refreshCameras(force=false){
   const page=screen;if(!cameraScreens.includes(page)||cameraRefreshInFlight)return;
   const images=[...document.querySelectorAll('.screen.active [data-camera] img')];if(!images.length)return;
   const start=(cameraPageNext[page]||0)%images.length;
-  cameraRefreshInFlight=true;
+  cameraRefreshInFlight=true;let sourceChanged=false;
   try{for(let offset=0;offset<images.length;offset++){
     if(screen!==page)break;
     const index=(start+offset)%images.length,image=images[index],tile=image.closest('[data-camera]');
     cameraPageNext[page]=(index+1)%images.length;
     const due=!image.dataset.objectUrl||image.dataset.loadedSourceVersion!==(tile.dataset.cameraSourceVersion||'')||Date.now()-Number(image.dataset.refreshedAt||0)>=cameraRefreshSeconds*1000;
-    if(force||due)await loadCameraTile(image,page,force);
-  }}finally{cameraRefreshInFlight=false;if(cameraScreens.includes(screen)&&screen!==page)setTimeout(()=>refreshCameras(),0)}
+    if(force||due){const requestedVersion=tile.dataset.cameraSourceVersion||'';await loadCameraTile(image,page,force);if(requestedVersion!==(tile.dataset.cameraSourceVersion||''))sourceChanged=true;}
+  }}finally{cameraRefreshInFlight=false;if(cameraScreens.includes(screen)&&(screen!==page||sourceChanged))setTimeout(()=>refreshCameras(),0)}
 }
 function trafficTime(value,kind){if(value==null)return 'Waiting';if(kind==='ais'&&typeof value==='string'&&!/(?:Z|[+-]\d\d:\d\d)$/.test(value)){const match=value.match(/T(\d\d):(\d\d)/);if(match){const localTime=new Date(Date.UTC(2000,0,1,Number(match[1]),Number(match[2])));return `Updated ${localTime.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',timeZone:'UTC'})}`}}const date=kind==='adsb'?new Date(Number(value)*1000):new Date(value);return Number.isNaN(date.getTime())?'Waiting':`Updated ${date.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',timeZone:displayTimeZone})}`}
 function trafficBounds(points,fallback){const valid=points.filter(point=>Number.isFinite(point.lat)&&Number.isFinite(point.lon));if(!valid.length)return fallback;const lats=valid.map(point=>point.lat),lons=valid.map(point=>point.lon),latMin=Math.min(...lats),latMax=Math.max(...lats),lonMin=Math.min(...lons),lonMax=Math.max(...lons),latPad=Math.max((latMax-latMin)*.1,.08),lonPad=Math.max((lonMax-lonMin)*.1,.08);return{south:latMin-latPad,north:latMax+latPad,west:lonMin-lonPad,east:lonMax+lonPad}}

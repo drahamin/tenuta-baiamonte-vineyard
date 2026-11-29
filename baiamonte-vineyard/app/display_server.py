@@ -531,7 +531,7 @@ def camera_snapshot(entity_id: str, view: str | None = None) -> Response:
         raise HTTPException(400, "Unsupported camera view")
     response = _camera_snapshot(entity_id)
     if view == "main":
-        image = main_doorbell_preview(response.body)
+        image = main_doorbell_preview(response.body, entity_id)
         if image is not None:
             headers = {key: value for key, value in response.headers.items()
                        if key.casefold() not in {"content-length", "content-type"}}

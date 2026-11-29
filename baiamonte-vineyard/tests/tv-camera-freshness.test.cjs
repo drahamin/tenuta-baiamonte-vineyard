@@ -107,3 +107,12 @@ test('identifying a dual doorbell changes its source version immediately',()=>{
  assert.equal(tile.dataset.cameraView,'main');assert.notEqual(tile.dataset.cameraSourceVersion,version);
  assert.match(tile.dataset.cameraSourceVersion,/:main$/);
 });
+
+for(const changes of [false,true])test(`in-flight source transition requeues only changed requests: ${changes}`,async()=>{
+ const tile={dataset:{cameraSourceVersion:'full'}},image={dataset:{},closest:()=>tile},timers=[],calls=[];let release;
+ const context={screen:12,cameraScreens:[12],cameraRefreshInFlight:false,cameraPageNext:{12:0},cameraRefreshSeconds:300,document:{querySelectorAll:()=>[image]},Date,setTimeout:fn=>timers.push(fn)};
+ context.loadCameraTile=async()=>{const version=tile.dataset.cameraSourceVersion;calls.push(version);if(calls.length===1)await new Promise(resolve=>release=resolve);image.dataset.objectUrl='blob:x';image.dataset.refreshedAt=String(Date.now());image.dataset.loadedSourceVersion=version};
+ const fn=vm.runInNewContext(source.slice(source.indexOf('async function refreshCameras('),source.indexOf('function trafficTime('))+';refreshCameras',context);
+ const pending=fn();if(changes)tile.dataset.cameraSourceVersion='main';await fn();release();await pending;
+ assert.equal(timers.length,changes?1:0);if(changes){await timers[0]();assert.deepEqual(calls,['full','main']);assert.equal(image.dataset.loadedSourceVersion,'main')}
+});

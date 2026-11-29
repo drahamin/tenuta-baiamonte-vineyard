@@ -7,6 +7,14 @@ from fastapi.responses import Response
 
 from app import display_server
 from app.domains.camera_preview import main_doorbell_preview
+from app.domains import camera_preview
+
+
+@pytest.fixture(autouse=True)
+def reset_preview_budget(monkeypatch):
+    from collections import OrderedDict
+    monkeypatch.setattr(camera_preview, "_preview_cache", OrderedDict())
+    monkeypatch.setattr(camera_preview, "_next_transform_at", 0.0)
 
 
 def composite():
@@ -62,7 +70,6 @@ def test_simultaneous_kiosks_share_one_bounded_transform(monkeypatch):
     import time
     from app.domains import camera_preview
     source = composite()
-    camera_preview._main_doorbell_crop.cache_clear()
     original_open = camera_preview.Image.open
     count, guard = [], Lock()
     def open_image(*args, **kwargs):
@@ -75,4 +82,20 @@ def test_simultaneous_kiosks_share_one_bounded_transform(monkeypatch):
         images = list(pool.map(camera_preview.main_doorbell_preview, [source] * 8))
     assert images[0] is not None and all(image == images[0] for image in images)
     assert len(count) == 1
-    camera_preview._main_doorbell_crop.cache_clear()
+
+
+def test_alternating_cameras_cannot_bypass_transform_budget(monkeypatch):
+    clock = [1.0]
+    monkeypatch.setattr(camera_preview, 'monotonic', lambda: clock[0])
+    image = composite()
+    first = main_doorbell_preview(image, 'camera.first')
+    assert first is not None
+    assert main_doorbell_preview(image, 'camera.second') is None
+    # A retained result remains available even while cold work is throttled.
+    assert main_doorbell_preview(image, 'camera.first') == first
+    clock[0] += 1
+    assert main_doorbell_preview(image, 'camera.second') == first
+    for index in range(20):
+        clock[0] += 1
+        assert main_doorbell_preview(image, f'camera.test_{index}') == first
+    assert len(camera_preview._preview_cache) == 8
