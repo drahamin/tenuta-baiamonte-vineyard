@@ -12,9 +12,9 @@ const tvPageSet=document.documentElement.dataset.pageSet==='estate-default'?'est
 function applyTvPageSet(){
   const badge=$('tvPageSetBadge');if(badge)badge.textContent=tvPageSet==='estate-default'?'ESTATE DEFAULT':'ORIGINAL';
   if(tvPageSet!=='estate-default')return;
-  const order=[0,7,1,2,8,3,4,12,9,10,5,6,11],main=document.querySelector('main'),nav=document.querySelector('nav');
+  const order=[0,7,1,2,8,3,4,12,13,9,10,5,6,11],main=document.querySelector('main'),nav=document.querySelector('nav');
   order.forEach(id=>{const page=document.querySelector(`.screen[data-screen="${id}"]`),button=document.querySelector(`nav [data-go="${id}"]`);if(page)main.appendChild(page);if(button)nav.appendChild(button)});
-  const names={0:'Estate now',7:'Work',1:'Vintage',2:'Field pressure',8:'Cellar',3:'Cameras 1',4:'Cameras 2',12:'Cameras 3',9:'Weather',10:'Etna',5:'ADS-B',6:'AIS',11:'Updates'};
+  const names={0:'Estate now',7:'Work',1:'Vintage',2:'Field pressure',8:'Cellar',3:'Cameras 1',4:'Cameras 2',12:'Inside',13:'Buildings',9:'Weather',10:'Etna',5:'ADS-B',6:'AIS',11:'Updates'};
   Object.entries(names).forEach(([id,name])=>{const button=document.querySelector(`nav [data-go="${id}"]`);if(button)button.textContent=name});
 }
 applyTvPageSet();
