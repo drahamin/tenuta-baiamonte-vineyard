@@ -42,8 +42,8 @@ def test_estate_default_preserves_live_weather_traffic_cameras_and_remote_contro
     script = (STATIC / "display.js").read_text(encoding="utf-8")
     assert 'traffic-app/adsb/?tv=map&amp;weather=1&amp;zoom=2' in markup
     assert 'id="weatherRadarFrame"' in markup
-    assert "function estateCameraPages" in script
-    assert "(d.camera_pages||[]).forEach" in script
+    assert "setCameraPages(displayCameraPages(d))" in script
+    assert "return d.camera_pages||[" in script
     assert "refreshTraffic('adsb')" in script
     assert "refreshTraffic('ais')" in script
     assert "registerKeyBatch" in script

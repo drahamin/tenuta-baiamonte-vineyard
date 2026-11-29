@@ -34,7 +34,7 @@ function wallHarness(){
   querySelector(selector){return selector==='img'?this.image:selector==='figcaption b'?this.name:this.status}
   set innerHTML(value){this.html=value}
  }
- const wall={tiles:[],querySelectorAll:()=>wall.tiles,replaceChildren:(...tiles)=>{for(const tile of wall.tiles)if(!tiles.includes(tile))tile.image.isConnected=false;wall.tiles=tiles},set innerHTML(value){wall.html=value;wall.tiles=[]}};
+ const wall={dataset:{},tiles:[],querySelectorAll:()=>wall.tiles,replaceChildren:(...tiles)=>{for(const tile of wall.tiles)if(!tiles.includes(tile))tile.image.isConnected=false;wall.tiles=tiles},set innerHTML(value){wall.html=value;wall.tiles=[]}};
  const context={$:()=>wall,document:{createElement:()=>new Tile()},URL:{revokeObjectURL:url=>revoked.push(url)},esc:String,cameraSnapshotSource:()=>'',displayTimeZone:'Europe/Rome'};
  const first=source.indexOf('function renderCameraWall('),last=source.indexOf('function setCameraPages(',first);
  const helperEnd=source.indexOf('async function loadCameraTile(',start);const draw=vm.runInNewContext(source.slice(start,helperEnd)+source.slice(first,last)+';renderCameraWall',context);
@@ -50,7 +50,7 @@ test('camera reorder preserves frames and removal releases only removed blobs',(
  const {wall,draw,revoked}=wallHarness(),a={entity_id:'camera.a',name:'A'},b={entity_id:'camera.b',name:'B'};
  draw('main',[a,b],'Main');const [ta,tb]=wall.tiles;ta.image.dataset.objectUrl='blob:a';tb.image.dataset.objectUrl='blob:b';
  draw('main',[b,a],'Main');assert.equal(wall.tiles[0],tb);assert.equal(wall.tiles[1],ta);assert.equal(revoked.length,0);
- draw('main',[b],'Main');assert.deepEqual(revoked,['blob:a']);assert.equal(wall.tiles[0],tb);
+ draw('main',[b],'Main');assert.equal(wall.dataset.cameraCount,'1');assert.deepEqual(revoked,['blob:a']);assert.equal(wall.tiles[0],tb);
 });
 function queueHarness(images){
  const calls=[],context={screen:12,cameraScreens:[3,4,12],cameraRefreshInFlight:false,cameraPageNext:{3:0,4:0,12:0},cameraRefreshSeconds:300,document:{querySelectorAll:()=>images},setTimeout:()=>{},Date};
