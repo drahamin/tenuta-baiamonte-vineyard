@@ -1,3 +1,8 @@
+## 1.11.148
+
+- Show a review of the last recorded readings in occupied cellar vessels, with guard warnings first.
+- Give Today weather values and labels visible borders and spacing across TV sizes.
+
 ## 1.11.147
 
 - Improve the Mount Etna TV layout with a wider camera, larger activity status, and recent INGV earthquakes. Distinguish the current aviation code from archived ash advisories.

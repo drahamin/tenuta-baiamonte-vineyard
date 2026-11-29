@@ -215,12 +215,12 @@ header{height:10vh;min-height:72px}main{height:81vh;padding-left:3.2vw;padding-r
 .tv-today-weather-head>span{display:flex;min-width:0;align-items:center;gap:.38vw;overflow:hidden;color:var(--cream)!important;font-size:clamp(11px,.72vw,15px)!important;font-weight:850;text-overflow:ellipsis;text-transform:capitalize;white-space:nowrap}
 .tv-today-weather-head>span i{color:var(--gold);font-size:1.1em;font-style:normal}.tv-today-weather-head small{color:var(--muted);font-size:clamp(7px,.45vw,10px);white-space:nowrap}
 .tv-today-weather-primary{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));flex:1 1 auto}
-.screen[data-screen="0"] .tv-today-weather-primary>div{display:grid;align-content:center;padding:.65vh .65vw!important;border-right:1px solid rgba(255,255,255,.08);border-bottom:1px solid rgba(255,255,255,.08)}
-.screen[data-screen="0"] .tv-today-weather-primary>div:nth-child(2n){border-right:0}.screen[data-screen="0"] .tv-today-weather-primary span{font-size:clamp(7px,.5vw,10px)}.screen[data-screen="0"] .tv-today-weather-primary strong{font-size:clamp(22px,2.05vw,40px)}
+.screen[data-screen="0"] .tv-today-weather-primary>div{display:grid;align-content:center;padding:.65vh .65vw!important;}
+.screen[data-screen="0"] .tv-today-weather-primary span{font-size:clamp(7px,.5vw,10px)}.screen[data-screen="0"] .tv-today-weather-primary strong{font-size:clamp(22px,2.05vw,40px)}
 .tv-today-weather-detail{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr));border-bottom:1px solid rgba(255,255,255,.1)}
-.tv-today-weather-detail>span{min-width:0;padding:.48vh .42vw;border-right:1px solid rgba(255,255,255,.07)}.tv-today-weather-detail>span:nth-child(4n){border-right:0}.tv-today-weather-detail small,.tv-today-weather-detail b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tv-today-weather-detail small{color:var(--muted);font-size:clamp(6px,.4vw,9px);text-transform:uppercase}.tv-today-weather-detail b{margin-top:.15vh;font-size:clamp(9px,.62vw,13px)}
+.tv-today-weather-detail>span{min-width:0;padding:.48vh .42vw;}.tv-today-weather-detail small,.tv-today-weather-detail b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tv-today-weather-detail small{color:var(--muted);font-size:clamp(6px,.4vw,9px);text-transform:uppercase}.tv-today-weather-detail b{margin-top:.15vh;font-size:clamp(9px,.62vw,13px)}
 .tv-today-forecast{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));padding:.48vh .5vw!important}
-.tv-today-forecast>span{display:grid;grid-template-columns:auto 1fr;gap:.08vh .28vw;min-width:0;padding:0 .35vw;border-right:1px solid rgba(255,255,255,.08)}.tv-today-forecast>span:last-child{border-right:0}.tv-today-forecast time{grid-column:1/-1;color:var(--gold);font-size:clamp(6px,.38vw,8px);font-weight:850;text-transform:uppercase}.tv-today-forecast i{grid-row:2/4;align-self:center;color:var(--gold);font-size:clamp(12px,.9vw,18px);font-style:normal}.tv-today-forecast b,.tv-today-forecast small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tv-today-forecast b{font-size:clamp(8px,.56vw,12px)}.tv-today-forecast small{color:var(--muted);font-size:clamp(6px,.38vw,8px)}
+.tv-today-forecast>span{display:grid;grid-template-columns:auto 1fr;gap:.08vh .28vw;min-width:0;padding:0 .35vw;}.tv-today-forecast time{grid-column:1/-1;color:var(--gold);font-size:clamp(6px,.38vw,8px);font-weight:850;text-transform:uppercase}.tv-today-forecast i{grid-row:2/4;align-self:center;color:var(--gold);font-size:clamp(12px,.9vw,18px);font-style:normal}.tv-today-forecast b,.tv-today-forecast small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tv-today-forecast b{font-size:clamp(8px,.56vw,12px)}.tv-today-forecast small{color:var(--muted);font-size:clamp(6px,.38vw,8px)}
 .tv-visual-watch{display:grid;grid-template-columns:3.1vw 1.25fr .7fr .55fr .7fr 1.7fr;gap:.45vw;align-items:center;min-height:4.7vh;margin:.35vh 0;padding:.32vh .45vw;border:1px solid rgba(212,175,55,.25);border-radius:.55vw;background:rgba(16,19,18,.76)}.tv-visual-watch.review{border-color:rgba(235,119,97,.72);background:rgba(72,31,26,.72)}.tv-visual-thumb{width:3.1vw;height:3.5vh;overflow:hidden;border-radius:.3vw;background:#222}.tv-visual-thumb img{width:100%;height:100%;object-fit:cover}.tv-visual-watch>span{min-width:0;padding-left:.4vw;border-left:1px solid rgba(255,255,255,.08)}.tv-visual-watch small,.tv-visual-watch b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tv-visual-watch small{color:var(--muted);font-size:clamp(5px,.34vw,7px);letter-spacing:.06em}.tv-visual-watch b{margin-top:.08vh;font-size:clamp(7px,.5vw,10px)}
 .tv-card-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr));gap:1px;margin-top:auto;padding-top:.6vh;border-top:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.07)}.tv-card-facts>span{min-width:0;padding:.48vh .45vw;background:#171614}.tv-card-facts small,.tv-card-facts b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tv-card-facts small{color:var(--muted);font-size:clamp(6px,.4vw,9px);text-transform:uppercase}.tv-card-facts b{margin-top:.18vh;font-size:clamp(8px,.58vw,12px)}
 @media(max-aspect-ratio:1.4){.screen[data-screen="0"] .dashboard-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -316,10 +316,7 @@ header{height:10vh;min-height:72px}main{height:81vh;padding-left:3.2vw;padding-r
     grid-template-rows:repeat(2,minmax(0,1fr));
   }
   .screen[data-screen="0"] .tv-today-weather-primary{grid-template-columns:repeat(4,minmax(0,1fr))}
-  .screen[data-screen="0"] .tv-today-weather-primary>div:nth-child(2){border-right:1px solid rgba(255,255,255,.08)}
   .screen[data-screen="0"] .tv-today-weather-detail{grid-template-columns:repeat(5,minmax(0,1fr))}
-  .screen[data-screen="0"] .tv-today-weather-detail>span:nth-child(4n){border-right:1px solid rgba(255,255,255,.07)}
-  .screen[data-screen="0"] .tv-today-weather-detail>span:nth-child(5n){border-right:0}
 }
 
 /* Keep the rotating pages readable at the same viewing distance as Today. */
@@ -410,7 +407,7 @@ header{height:10vh;min-height:72px}main{height:81vh;padding-left:3.2vw;padding-r
 .cellar-tv-grid>.card:last-child>.card-head,
 .tv-etna-grid>.card>.card-head,
 .communications-tv-grid>.card>.card-head{flex:0 0 auto}
-#tvCellarProcesses,
+#tvCellarReadingReview,
 .tv-etna-grid #tvEtnaNotices,
 .communications-tv-grid .tv-communications-list{
   position:relative;
@@ -528,3 +525,29 @@ header{height:10vh;min-height:72px}main{height:81vh;padding-left:3.2vw;padding-r
   .tv-etna-grid>.card{padding:1.3vh 1vw}
 }
 .tv-etna-camera img{display:block}
+
+/* Pair each station value with its label, including on low-contrast TV panels. */
+.screen[data-screen="0"] .tv-today-weather-primary,
+.screen[data-screen="0"] .tv-today-weather-detail,
+.screen[data-screen="0"] .tv-today-forecast{
+  gap:clamp(3px,.3vw,10px);
+  padding:clamp(3px,.44vh,10px) clamp(5px,.48vw,18px)!important;
+}
+.screen[data-screen="0"] .tv-today-weather-primary>div,
+.screen[data-screen="0"] .tv-today-weather-detail>span,
+.screen[data-screen="0"] .tv-today-forecast>span{
+  min-width:0;
+  border:1px solid rgba(255,255,255,.24);
+  border-radius:clamp(5px,.48vw,15px);
+  background:rgba(255,255,255,.05);
+}
+.screen[data-screen="0"] .tv-today-weather-primary>div{
+  border-color:rgba(212,175,55,.43);
+  padding:clamp(3px,.52vh,12px) clamp(5px,.6vw,20px)!important;
+}
+.screen[data-screen="0"] .tv-today-weather-primary strong{font-size:clamp(18px,1.6vw,64px);white-space:nowrap}
+.screen[data-screen="0"] .tv-today-weather-detail>span,
+.screen[data-screen="0"] .tv-today-forecast>span{padding:.4vh .4vw}
+.screen[data-screen="0"] .tv-today-weather-detail small{white-space:normal}
+#tvCellarReadingReview .row{padding:clamp(7px,1.1vh,24px) 0}
+#tvCellarReadingReview .row time{white-space:nowrap}
