@@ -54,3 +54,25 @@ def test_main_preview_preserves_capture_evidence_headers_but_does_not_change_def
     with pytest.raises(HTTPException) as error:
         display_server.camera_snapshot('camera.doorbell', view='unsupported')
     assert error.value.status_code == 400 and len(calls) == 2
+
+
+def test_simultaneous_kiosks_share_one_bounded_transform(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Lock
+    import time
+    from app.domains import camera_preview
+    source = composite()
+    camera_preview._main_doorbell_crop.cache_clear()
+    original_open = camera_preview.Image.open
+    count, guard = [], Lock()
+    def open_image(*args, **kwargs):
+        with guard:
+            count.append(1)
+        time.sleep(.025)
+        return original_open(*args, **kwargs)
+    monkeypatch.setattr(camera_preview.Image, 'open', open_image)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        images = list(pool.map(camera_preview.main_doorbell_preview, [source] * 8))
+    assert images[0] is not None and all(image == images[0] for image in images)
+    assert len(count) == 1
+    camera_preview._main_doorbell_crop.cache_clear()

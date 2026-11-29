@@ -1,15 +1,23 @@
 """Display-only main-lens crop; source/evidence images remain untouched."""
 from functools import lru_cache
 from io import BytesIO
+from threading import Lock
 
 from PIL import Image
+
+_preview_lock = Lock()
 
 
 def main_doorbell_preview(content: bytes) -> bytes | None:
     """Select the upper/main view of a portrait dual-doorbell composite."""
     if not 0 < len(content) <= 8 * 1024 * 1024:
         return None
-    return _main_doorbell_crop(content)
+    if not _preview_lock.acquire(timeout=2):
+        return None
+    try:
+        return _main_doorbell_crop(content)
+    finally:
+        _preview_lock.release()
 
 
 @lru_cache(maxsize=1)

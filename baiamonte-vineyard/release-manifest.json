@@ -93,7 +93,7 @@
     "app/mlf_schema.py": "246bd3a49c15503bc577606ce33bbfd5dcbd9f20d99b7163549991ad3068eabe",
     "db/migrations/236_enology_mlf_schema_only.sql": "de8a399b995485b33987fb9d120e3ccd794cf53ea077fc6dbeb0859b3a9d49ce",
     "app/etna.py": "f6f3ed8479fd0ad269d0e8e307ca1752b02ba067c5b62c2759228793a397b969",
-    "app/static/display.js": "9a3226f7efc9165a20e3dba38775fccf2a66cb798c573bf275a623a6d6a75107",
+    "app/static/display.js": "a9526be70058315dd8e1f0183936187162fcb9b94c5107ac72e6afecb06fc08a",
     "app/domains/cistern_reference.py": "03fe7a2d5b0c1bfd3bccf4fab586d619e94a672539ddefba0c3f742591af0cfd",
     "app/intake_scope.py": "561199739850382d8385ab2aee2b96cfee7f7baa53af18d52a26bc13f5321ee2",
     "app/static/assets/utilities.js": "0e81d7c6ae1ddc4ecae78b83839410ec9b1de6f4bcd3108d29adc9650e26b70a",
@@ -114,7 +114,7 @@
     "app/domains/communications_whatsapp_assistant.py": "12480a9e9e71907228bf3e085ae1811a822b8b8bf8a391fb333cd8b51c06c1ed",
     "app/static/display-extra.css": "0e138226f7f2afae56c1172ba762a8bb753bc925572f29c319cd9c7a93fdce4b",
     "app/static/assets/display-estate-default.css": "a1070dcb7c6018e54522413719db7e054382ade3bd5d4b7c25de9ffffd9a2233",
-    "app/domains/camera_preview.py": "848e62d9e26858b55374d46ce999df6178fba1c79a861935a45a3ee949898e46"
+    "app/domains/camera_preview.py": "593218cde7aee0d468da52cc6722b1e6647e50d5c6a6dc33ef4d6cb661ac5ce6"
   },
   "migration_dispositions": [
     {

@@ -97,3 +97,13 @@ test('selected main doorbell view requests a derived image without changing othe
  tile.dataset.camera='camera.other';tile.dataset.cameraView='';await load(image,3);assert.doesNotMatch(urls[1],/view=/);
  assert.equal(image.dataset.responseCapturedAt,'');
 });
+
+test('identifying a dual doorbell changes its source version immediately',()=>{
+ const {wall,draw}=wallHarness(),camera={entity_id:'camera.doorbell',name:'Doorbell',snapshot_source:'event',snapshot_updated_at:'same'};
+ draw('entrance',[camera],'Entrance');const tile=wall.tiles[0],version=tile.dataset.cameraSourceVersion;
+ tile.image.dataset.objectUrl='blob:full';tile.image.src='blob:full';
+ draw('entrance',[{...camera,model:'T8214'}],'Entrance');
+ assert.equal(wall.tiles[0],tile);assert.equal(tile.image.src,'blob:full');
+ assert.equal(tile.dataset.cameraView,'main');assert.notEqual(tile.dataset.cameraSourceVersion,version);
+ assert.match(tile.dataset.cameraSourceVersion,/:main$/);
+});
