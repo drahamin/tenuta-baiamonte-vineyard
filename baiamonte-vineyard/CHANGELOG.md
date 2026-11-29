@@ -1,3 +1,7 @@
+## 1.11.147
+
+- Improve the Mount Etna TV layout with a wider camera, larger activity status, and recent INGV earthquakes. Distinguish the current aviation code from archived ash advisories.
+
 ## 1.11.146
 
 - Defer automatic camera captures to Security while its full-inventory snapshot maintenance worker is running; retain cache reads and the legacy capture fallback.
