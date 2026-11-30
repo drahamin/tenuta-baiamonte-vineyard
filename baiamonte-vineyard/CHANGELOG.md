@@ -1,3 +1,9 @@
+## 1.11.150
+
+- Inspect parking vehicles individually and retain each car crop for review.
+- Prioritize readable plates and require confirmation for appearance-only matches.
+- Select an existing known vehicle directly when reviewing a sighting.
+
 ## 1.11.149
 
 - Keep the Today greeting and dashboard on the TV theme background. Weather animation stays on the Weather page.
