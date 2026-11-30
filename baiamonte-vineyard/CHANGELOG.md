@@ -1,3 +1,7 @@
+## 1.11.156
+
+- Show the other detected vehicles in the same Security review with independent staff and known-vehicle assignments.
+
 ## 1.11.155
 
 - Preserve genuine zero confidence in the sightings API and use the stored provider-availability marker to distinguish absent scores. Keep native metadata provenance out of ordinary UI payloads.

@@ -1347,11 +1347,30 @@ def scan_security_camera(request: Request) -> dict[str, Any]:
     return result
 
 
+def _other_vehicles_in_frame(row: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return separately detected vehicles from this camera capture."""
+    vehicles = fetch_all(
+        "SELECT id,vehicle_index,evidence_id,vehicle_make,vehicle_model,vehicle_color,vehicle_type,"
+        "movement_state,license_plate,subject_category,staff_person_entity,staff_name,known_vehicle_id,tag_label,"
+        "flagged,flag_reason,review_status,review_notes FROM estate_vehicle_movements "
+        "WHERE estate_id=%s AND camera_entity_id=%s AND observed_at=%s ORDER BY vehicle_index LIMIT 13",
+        (estate_id(), row["camera_entity_id"], row["observed_at"]),
+    )
+    # Each analysis assigns consecutive indexes. Repeated indexes can indicate
+    # two separate images imported with the same event timestamp.
+    indexes = [item["vehicle_index"] for item in vehicles]
+    if indexes != list(range(len(vehicles))) or len(vehicles) > 12:
+        return []
+    if not any(item["id"] == row["id"] for item in vehicles):
+        return []
+    return [item for item in vehicles if item["id"] != row["id"]]
+
+
 @router.get("/movements/{movement_id}", dependencies=[Depends(authorize_admin)])
 def get_vehicle_movement(movement_id: str) -> dict[str, Any]:
     """Load one complete movement so a seven-day sighting can always be reviewed."""
     row = fetch_one(
-        "SELECT id,camera_entity_id,camera_name,observation_zone,observed_at,movement_state,front_direction,vehicle_type,vehicle_make,vehicle_model,"
+        "SELECT id,vehicle_index,camera_entity_id,camera_name,observation_zone,observed_at,movement_state,front_direction,vehicle_type,vehicle_make,vehicle_model,"
         "vehicle_color,license_plate,plate_country,plate_confidence_pct,staff_person_entity,staff_name,staff_match_confidence_pct,subject_category,"
         "known_vehicle_id,tag_label,flagged,flag_reason,confidence_pct,evidence_id,review_status,reviewed_by,reviewed_at,review_notes,edge_event_types,"
         "(SELECT plate.plate_pattern FROM estate_vehicle_plate_reads plate WHERE plate.estate_id=movement.estate_id AND plate.source_key=movement.source_key "
@@ -1387,6 +1406,7 @@ def get_vehicle_movement(movement_id: str) -> dict[str, Any]:
     row.setdefault("plate_evidence_views", 1 if row.get("partial_plate_pattern") else 0)
     observed = row.get("observed_at")
     if isinstance(observed, datetime):
+        row["other_vehicles"] = _other_vehicles_in_frame(row)
         row["observed_at"] = observed.replace(tzinfo=timezone.utc).astimezone(ROME)
         gate_context = _parking_gate_context(str(row["camera_entity_id"]), observed)
         if gate_context is not None:
