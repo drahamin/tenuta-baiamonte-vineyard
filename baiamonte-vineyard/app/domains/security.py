@@ -1020,7 +1020,7 @@ def refresh_estate_vehicle_security(
     # Handle current trigger images first; a slow Pro query cannot delay those.
     from ..intelligence import _eufy_evidence_events
     try:
-        stored_events = _eufy_evidence_events(diagnostics=homebase)
+        stored_events = _eufy_evidence_events(diagnostics=homebase, wait=force)
     except Exception as error:
         stored_events = []
         homebase["index_error"] = type(error).__name__
@@ -1033,18 +1033,6 @@ def refresh_estate_vehicle_security(
     if not sources:
         return {"configured": False, "updated": bool(named_people_saved), "homebase": homebase,
                 "reason": "Add a security camera to enable vehicle analysis"}
-    archive_sources = [source for source in sources if source["source_role"] in GATE_ROLES] if triggers else sources
-    if archive_sources and not gate_covered:
-        stored_frames = _unseen_stored_security_frames(token, archive_sources, limit=4, diagnostics=homebase, events=stored_events)
-        for source, image, content_type, trigger in stored_frames:
-            try:
-                result = _save_analysis(source, image, content_type, trigger)
-                results.append(result)
-                if source["source_role"] in GATE_ROLES:
-                    gate_covered |= bool(result.get("updated") or result.get("screened") or result.get("duplicate"))
-            except Exception as error:
-                results.append({"updated": False, "camera": source["camera_entity_id"], "reason": f"Retained frame failed: {type(error).__name__}"})
-
     recurring = [source for source in sources if source.get("always_analyze")]
     if force:
         selected_sources = (recurring if all_recurring else sources[:1]) or sources[:1]
@@ -1069,6 +1057,18 @@ def refresh_estate_vehicle_security(
     if selected_sources:
         with concurrent.futures.ThreadPoolExecutor(max_workers=min(3, len(selected_sources))) as executor:
             results.extend(executor.map(analyze_source, selected_sources))
+    archive_sources = [source for source in sources if source["source_role"] in GATE_ROLES] if triggers else sources
+    if archive_sources and not gate_covered:
+        stored_frames = _unseen_stored_security_frames(token, archive_sources, limit=4, diagnostics=homebase, events=stored_events)
+        for source, image, content_type, trigger in stored_frames:
+            try:
+                result = _save_analysis(source, image, content_type, trigger)
+                results.append(result)
+                if source["source_role"] in GATE_ROLES:
+                    gate_covered |= bool(result.get("updated") or result.get("screened") or result.get("duplicate"))
+            except Exception as error:
+                results.append({"updated": False, "camera": source["camera_entity_id"], "reason": f"Retained frame failed: {type(error).__name__}"})
+
     return {
         "configured": True, "updated": bool(named_people_saved) or any(row.get("updated") for row in results),
         "movements": sum(int(row.get("movements") or 0) for row in results), "results": results,

@@ -106,6 +106,10 @@ _ha_states_cache: tuple[float, list[dict[str, Any]]] | None = None
 _ha_states_cache_lock = threading.Lock()
 _eufy_evidence_cache: tuple[float, list[dict[str, Any]], list[str]] | None = None
 _eufy_evidence_cache_lock = threading.Lock()
+_eufy_evidence_refreshing = False
+_eufy_evidence_retry_at = 0.0
+_eufy_local_retry_at = 0.0
+_eufy_evidence_error = None
 _ha_users_cache: tuple[float, list[dict[str, Any]]] | None = None
 _ha_users_cache_lock = threading.Lock()
 _active_job_tasks: dict[str, asyncio.Task[Any]] = {}
@@ -538,26 +542,67 @@ def _eufy_event_name(value: Any) -> str:
     return " ".join(word for word in words if word not in ignored)
 
 
-def _eufy_evidence_events(*, diagnostics: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-    """Return a short-lived index of stored Eufy events for image selection."""
-    global _eufy_evidence_cache
+def _refresh_eufy_evidence_index(source: str) -> None:
+    global _eufy_evidence_cache, _eufy_evidence_refreshing, _eufy_evidence_retry_at
+    global _eufy_evidence_error, _eufy_local_retry_at
+    try:
+        response = _ha_post(
+            "/services/eufy_security/search_events?return_response",
+            {"source": source, "days": 2, "max_results": 200},
+            timeout=80 if source == "hybrid" else 15,
+        )
+        payload = response.get("service_response", response) if isinstance(response, dict) else {}
+        events = payload.get("events") if isinstance(payload, dict) else []
+        warnings = payload.get("warnings") if isinstance(payload, dict) else []
+        result = [event for event in (events or []) if isinstance(event, dict)]
+        notes = [note[:160] for note in (warnings or []) if isinstance(note, str)][:8]
+        with _eufy_evidence_cache_lock:
+            if source == "cloud" and _eufy_evidence_cache:
+                # The lighter account lookup cannot replace retained local records.
+                retained = [event for event in _eufy_evidence_cache[1]
+                            if event.get("source") in {"homebase_pro_aic", "homebase_local"}]
+                by_id = {str(event.get("event_id")): event for event in (*result, *retained) if event.get("event_id")}
+                result = sorted(by_id.values(), key=lambda event: str(event.get("start") or ""), reverse=True)[:200]
+            now = time.monotonic()
+            _eufy_evidence_cache = (now, result, notes)
+            _eufy_evidence_retry_at = now + 90
+            _eufy_evidence_error = None
+            if source == "hybrid":
+                _eufy_local_retry_at = now + (3600 if any("timeout" in note.casefold() for note in notes) else 900)
+    except Exception as error:
+        with _eufy_evidence_cache_lock:
+            now = time.monotonic()
+            _eufy_evidence_error = type(error).__name__
+            _eufy_evidence_retry_at = now + 90
+            if source == "hybrid":
+                _eufy_local_retry_at = now + 3600
+    finally:
+        with _eufy_evidence_cache_lock:
+            _eufy_evidence_refreshing = False
+
+
+def _eufy_evidence_events(*, diagnostics: dict[str, Any] | None = None, wait: bool = True) -> list[dict[str, Any]]:
+    """Reuse retained-index results without making scheduled camera scans wait."""
+    global _eufy_evidence_refreshing
     with _eufy_evidence_cache_lock:
         now = time.monotonic()
-        if not _eufy_evidence_cache or now - _eufy_evidence_cache[0] >= 30:
-            response = _ha_post(
-                "/services/eufy_security/search_events?return_response",
-                {"source": "hybrid", "days": 2, "max_results": 200},
-                timeout=80,
-            )
-            payload = response.get("service_response", response) if isinstance(response, dict) else {}
-            events = payload.get("events") if isinstance(payload, dict) else []
-            warnings = payload.get("warnings") if isinstance(payload, dict) else []
-            result = [event for event in (events or []) if isinstance(event, dict)]
-            notes = [note[:160] for note in (warnings or []) if isinstance(note, str)][:8]
-            _eufy_evidence_cache = (time.monotonic(), result, notes)
+        source = None
+        if not _eufy_evidence_refreshing and now >= _eufy_evidence_retry_at:
+            source = "hybrid" if now >= _eufy_local_retry_at else "cloud"
+            _eufy_evidence_refreshing = True
+    if source and wait:
+        _refresh_eufy_evidence_index(source)
+    elif source:
+        threading.Thread(target=_refresh_eufy_evidence_index, args=(source,), daemon=True).start()
+    with _eufy_evidence_cache_lock:
         if diagnostics is not None:
-            diagnostics["index_warnings"] = _eufy_evidence_cache[2]
-        return _eufy_evidence_cache[1]
+            diagnostics["index_refreshing"] = _eufy_evidence_refreshing
+            diagnostics["local_retry_in_seconds"] = max(0, round(_eufy_local_retry_at - time.monotonic()))
+            if _eufy_evidence_cache:
+                diagnostics["index_warnings"] = _eufy_evidence_cache[2]
+            if _eufy_evidence_error:
+                diagnostics["index_error"] = _eufy_evidence_error
+        return list(_eufy_evidence_cache[1]) if _eufy_evidence_cache else []
 
 
 def _best_eufy_recognition_image(
@@ -585,7 +630,7 @@ def _best_eufy_recognition_image(
     } - {""}
     candidates: list[tuple[float, dict[str, Any]]] = []
     try:
-        events = _eufy_evidence_events()
+        events = _eufy_evidence_events(wait=False)
     except Exception:
         return fallback_image, fallback_content_type, "home_assistant_event_image"
     for event in events:

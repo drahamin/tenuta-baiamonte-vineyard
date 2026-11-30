@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import threading
 import time
@@ -1314,22 +1315,44 @@ def _build_display_payload(year: int | None = None) -> dict[str, Any]:
 # the same database aggregation and Home Assistant inventory while still
 # guaranteeing a newly built payload before the following normal refresh.
 _DISPLAY_CACHE_SECONDS = 90
-_display_cache: dict[int | None, tuple[float, dict[str, Any]]] = {}
+_DISPLAY_STALE_SECONDS = 600
+_display_cache: dict[int, tuple[float, dict[str, Any]]] = {}
 _display_cache_lock = threading.Lock()
+_display_refresh_lock = threading.Lock()
+_display_retry_after = 0.0
 
 
 def clear_display_cache() -> None:
+    global _display_retry_after
     with _display_cache_lock:
         _display_cache.clear()
+        _display_retry_after = 0.0
 
 
-def display_payload(year: int | None = None, force: bool = False) -> dict[str, Any]:
-    """Share one short-lived payload across TV viewers and API consumers."""
+def _refresh_display_in_background(year: int) -> None:
+    global _display_retry_after
+    try:
+        display_payload(year)
+    except Exception as error:
+        _display_retry_after = time.monotonic() + 30
+        logging.getLogger(__name__).warning("TV data refresh failed: %s", type(error).__name__)
+    finally:
+        _display_refresh_lock.release()
+
+
+def display_payload(year: int | None = None, force: bool = False, *, allow_stale: bool = False) -> dict[str, Any]:
+    """Share a short-lived payload and let TVs keep rendering during refresh."""
     cache_year = estate_year() if year is None else year
     now = time.monotonic()
     cached = _display_cache.get(cache_year)
-    if not force and cached and now - cached[0] < _DISPLAY_CACHE_SECONDS:
-        return cached[1]
+    if not force and cached:
+        age = now - cached[0]
+        if age < _DISPLAY_CACHE_SECONDS:
+            return cached[1]
+        if allow_stale and age < _DISPLAY_STALE_SECONDS:
+            if now >= _display_retry_after and _display_refresh_lock.acquire(blocking=False):
+                threading.Thread(target=_refresh_display_in_background, args=(cache_year,), daemon=True).start()
+            return cached[1]
     with _display_cache_lock:
         now = time.monotonic()
         cached = _display_cache.get(cache_year)

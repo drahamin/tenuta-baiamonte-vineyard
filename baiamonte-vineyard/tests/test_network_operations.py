@@ -100,7 +100,9 @@ def test_admin_network_page_is_dedicated_and_responsive():
     assert 'data-view="admin-network"' in html
     assert 'id="view-admin-network"' in html
     assert 'href="assets/assets/network-operations.css?v=__ASSET_VERSION__"' in html
-    assert 'src="assets/assets/network-operations.js?v=__ASSET_VERSION__"' in html
+    assert 'src="assets/assets/network-operations.js?v=__ASSET_VERSION__"' not in html
+    performance = (ROOT / "app/static/assets/performance.js").read_text()
+    assert "deferWorkspaceScript('loadAdminNetwork','network-operations')" in performance
     assert "api/v1/admin/network" in javascript
     assert "Not instrumented" in javascript
     assert "if(view==='admin-network')window.loadAdminNetwork?.()" in app_javascript

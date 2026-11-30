@@ -373,7 +373,7 @@ def tv_alias(request: Request) -> HTMLResponse:
 @display_app.get("/api/display-data")
 def display_data(response: Response) -> dict:
     started = time.perf_counter()
-    payload = display_payload()
+    payload = display_payload(allow_stale=True)
     response.headers["Server-Timing"] = f"display;dur={(time.perf_counter() - started) * 1000:.1f}"
     return payload
 
