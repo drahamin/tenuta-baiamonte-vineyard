@@ -1,8 +1,8 @@
 {
   "manifest_schema": 1,
-  "release_id": "baiamonte-native-eufy-person-evidence-1.11.154",
-  "release_version": "1.11.154",
-  "reviewed_base_commit": "c4cf519a78c5738670bd8b0ce2eed4975e519fab",
+  "release_id": "baiamonte-native-eufy-person-evidence-1.11.155",
+  "release_version": "1.11.155",
+  "reviewed_base_commit": "5c78e461aa29e33a0752157a311c6cc7307fab3e",
   "expected_entrypoint": [
     "python3",
     "/entrypoint.py"
@@ -53,9 +53,9 @@
     "db/migrations/232_mobile_intake_source_drafts.sql": "1fac17fcfd633432de592062dc7cc998db85767175aaf965257b3f2385e8ec26",
     "db/migrations/233_mobile_intake_result_upgrade.sql": "dff48185a6e3534f8d6d9f58ddbe058783982fda0a85d6970cbdd7a074ec87e5",
     "db/migrations/234_direct_mobile_sessions.sql": "c6520b208fff4a7fe0c8067fd1287ae5ee53e7bb9b89b6ff424dbb4747657cd6",
-    "config.yaml": "edd171a73bf0eac5a330be5ac0d081c616e30688bc13e64f4e9a81872f1f9165",
+    "config.yaml": "93f3743c6ca4c111cfb7c2a55cf0ad921c7014616f356126cf246439da55966e",
     "Dockerfile": "96cdf45df8764d463a3586a9ae381bf1240e91a09429a4c51e9e54b3b11edac2",
-    "CHANGELOG.md": "400e6c28beb29b3dc728d71d62825f574ee103dd2c4f2c2040d804e73b0673d4",
+    "CHANGELOG.md": "a6b23c9b15d041d120aab46840fc513276254bc41c30e751866766f86c8dcc23",
     "app/domains/enology_process.py": "393c647bde64716ad03394c3415ffa6e1f867aca9dff4b43d292b350d0e141b9",
     "app/domains/laffort_catalog.py": "cece5ac3c8358b071ba5fe5230e8e2a0c10cb40cd059ef07ac1b01726ffe5117",
     "app/static/assets/enology-process.js": "ba0089c19c984d5e584ee118fc5601611eb2321bd0d5f3b423c126a2a7a959b7",
@@ -73,7 +73,7 @@
     "app/remote_static/remote-read.js": "9ebb7321fc1b621ad04618f7c9cb69714fbf38df3b13d249916166ff34d77cda",
     "app/remote_static/remote-read.css": "bf2deb1d54f8c87b617530a534814da77e4aa2e80363a10574c38b1a066afaec",
     "app/domains/people_roles.py": "2bfaa0903626627c952d475aa67ae407a9ef77a1500b6529991fa0ad81fa0a8b",
-    "app/domains/security.py": "c8d8b1060192b079e1fc2ccb27e1e65cbf2e5b8ab889a0a1e9cde388e8edab07",
+    "app/domains/security.py": "918ccd10cedbf9de04d6b75fedbec9ba83fcc56db6871864b15d4129073e34d7",
     "app/domains/mobile_energy_live.py": "a52794f661893e065f72900d7df82f1537cc10f910956ed2f3dd067206d42a1f",
     "app/domains/mobile_energy_projection.py": "aadf65043887188d2181f309898ebcfde96ce2caf6a6a4f45707dbb1da7cca5e",
     "app/domains/mobile_reporting_reads.py": "406d3f77996891bc0523955eb8cdd6923a915e542a4a8c615f83691d633d8d48",

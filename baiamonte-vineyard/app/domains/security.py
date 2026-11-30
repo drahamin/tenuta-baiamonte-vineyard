@@ -1085,7 +1085,7 @@ def _recent_recognized_sightings(selected_day: date) -> list[dict[str, Any]]:
     _, end = _day_bounds(selected_day)
     people = fetch_all(
         "SELECT id,person_entity,observed_label,camera_entity_id,camera_name,observation_zone,observed_at,"
-        "source_kind,confidence_pct,review_status FROM worker_person_observations "
+        "source_kind,confidence_pct,review_status,evidence FROM worker_person_observations "
         "WHERE estate_id=%s AND observed_at BETWEEN %s AND %s "
         "AND review_status<>'rejected' AND (person_entity IS NOT NULL OR observed_label IS NOT NULL) "
         "ORDER BY observed_at DESC LIMIT 250",
@@ -1101,6 +1101,14 @@ def _recent_recognized_sightings(selected_day: date) -> list[dict[str, Any]]:
     )
     sightings: list[dict[str, Any]] = []
     for row in people:
+        evidence = row.get("evidence")
+        if isinstance(evidence, (str, bytes)):
+            try:
+                evidence = json.loads(evidence)
+            except (ValueError, TypeError):
+                evidence = {}
+        supplied = not isinstance(evidence, dict) or evidence.get("provider_confidence_available") is not False
+        confidence = row.get("confidence_pct") if supplied else None
         observed = row.get("observed_at")
         if isinstance(observed, datetime):
             observed = observed.replace(tzinfo=timezone.utc).astimezone(ROME)
@@ -1110,7 +1118,7 @@ def _recent_recognized_sightings(selected_day: date) -> list[dict[str, Any]]:
             "camera_entity_id": row.get("camera_entity_id"), "camera_name": row.get("camera_name"),
             "observation_zone": row.get("observation_zone"), "observed_at": observed,
             "source_kind": row.get("source_kind"), "source_label": "Familiar-person detection",
-            "confidence_pct": row.get("confidence_pct") or None, "review_status": row.get("review_status"),
+            "confidence_pct": confidence, "review_status": row.get("review_status"),
         })
     for row in vehicles:
         observed = row.get("observed_at")

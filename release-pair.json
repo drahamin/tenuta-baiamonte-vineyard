@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "vineyard_version": "1.11.154",
-  "erp_version": "1.11.154.1",
+  "vineyard_version": "1.11.155",
+  "erp_version": "1.11.155.1",
   "remote_contract": 1,
   "erp_source": "baiamonte-secondary"
 }

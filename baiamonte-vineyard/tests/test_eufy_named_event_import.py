@@ -110,3 +110,21 @@ for(const value of [0,82]){
 }
 '''
     subprocess.run(["node", "-e", script], check=True)
+
+
+def test_sightings_api_preserves_zero_and_honors_explicit_provider_availability(monkeypatch):
+    from datetime import date
+    from decimal import Decimal
+    rows = [
+        {"id": "manual", "confidence_pct": Decimal("0"), "evidence": {}},
+        {"id": "native", "confidence_pct": Decimal("0"), "evidence": '{"provider_confidence_available":false}'},
+        {"id": "provided", "confidence_pct": 82, "evidence": {"provider_confidence_available": True}},
+    ]
+    responses = iter([rows, []])
+    monkeypatch.setattr(security, "fetch_all", lambda *args: next(responses))
+    monkeypatch.setattr(security, "estate_id", lambda: "estate")
+    result = {item["id"]: item for item in security._recent_recognized_sightings(date(2026, 11, 30))}
+    assert result["person:manual"]["confidence_pct"] == 0
+    assert result["person:native"]["confidence_pct"] is None
+    assert result["person:provided"]["confidence_pct"] == 82
+    assert all("evidence" not in item for item in result.values())
