@@ -139,7 +139,7 @@ def _record_eufy_people(event_triggers: list[dict[str, Any]], profiles: list[dic
     """Persist cheap secondary Eufy identity evidence; never perform facial inference."""
     saved = 0
     with transaction() as (_, cursor):
-        for trigger in event_triggers[:12]:
+        for trigger in event_triggers[:200]:
             label = str(trigger.get("person_name") or "").strip()
             if not label:
                 continue
@@ -151,16 +151,22 @@ def _record_eufy_people(event_triggers: list[dict[str, Any]], profiles: list[dic
             except ValueError:
                 observed = datetime.now(timezone.utc).replace(tzinfo=None)
             camera = str(trigger.get("camera_entity_id") or "")
-            source_key = hashlib.sha256(f"{camera}|{detected_at}|{label}".encode()).hexdigest()
-            source_kind = "eufy_familiar_person" if person_entity else "eufy_person"
+            native_event = str(trigger.get("eufy_event_id") or "")[:160]
+            linked = str(trigger.get("ha_person_entity") or "")
+            if native_event and re.fullmatch(r"person\.[a-z0-9_]+", linked):
+                person_entity = linked
+            identity = f"eufy_event|{native_event}|{camera}|{label}" if native_event else f"{camera}|{detected_at}|{label}"
+            source_key = hashlib.sha256(identity.encode()).hexdigest()
+            source_kind = "eufy_familiar_person" if person_entity or native_event else "eufy_person"
             cursor.execute(
                 "INSERT IGNORE INTO worker_person_observations "
                 "(estate_id,person_entity,observed_label,camera_entity_id,camera_name,observation_zone,observed_at,"
                 "source_kind,confidence_pct,source_key,evidence) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                 (estate_id(), person_entity, label[:160], camera, canonical_camera_name(camera, trigger.get("camera_name"))[:180],
                  _camera_zone(camera, str(trigger.get("camera_name") or "")), observed, source_kind,
-                 100 if person_entity else 0, source_key,
-                 json.dumps({"on_device_label": True, "event_types": list(trigger.get("event_types") or [])})),
+                 0 if native_event else (100 if person_entity else 0), source_key,
+                 json.dumps({"on_device_label": True, "event_types": list(trigger.get("event_types") or []),
+                             **({"eufy_event_id": native_event, "provider_confidence_available": False} if native_event else {})})),
             )
             saved += int(cursor.rowcount > 0)
     return saved

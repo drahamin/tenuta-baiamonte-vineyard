@@ -109,6 +109,61 @@ def _stored_event_source(event: dict[str, Any], sources: list[dict[str, Any]]) -
     return matches[0][1]
 
 
+def _import_eufy_named_sightings(sources: list[dict[str, Any]]) -> int:
+    """Import authenticated named-event metadata independently of image retrieval."""
+    from ..intelligence import _eufy_evidence_events, _eufy_event_name
+    from .worker_vehicle_presence import _record_eufy_people
+
+    events = _eufy_evidence_events()
+    if not any((event.get("ai") or {}).get("recognized_people") or event.get("recognized_people")
+               for event in events if isinstance(event.get("ai"), (dict, type(None)))):
+        return 0
+    # Use all cameras owned by this HA, including cameras without vehicle
+    # analysis enabled. Require one exact name match; no partial-name guessing.
+    cameras = {str(item.get("camera_entity_id") or ""): dict(item) for item in sources}
+    for camera in _camera_catalog():
+        entity = str(camera.get("entity_id") or "")
+        if entity.startswith("camera."):
+            cameras[entity] = {"camera_entity_id": entity, "display_name": camera.get("name")}
+    profiles = [{**profile, "person_entity": entity} for entity, profile in people_profiles().items()
+                if isinstance(profile, dict) and str(entity).startswith("person.")]
+    now = datetime.now(timezone.utc)
+    triggers = []
+    for event in events[:200]:
+        if event.get("source") not in {"homebase_pro_aic", "homebase_local", "account_index", "hybrid"}:
+            continue
+        event_id = str(event.get("event_id") or "").strip()
+        ai = event.get("ai") if isinstance(event.get("ai"), dict) else {}
+        labels = ai.get("recognized_people", event.get("recognized_people"))
+        if not event_id or not isinstance(labels, list):
+            continue
+        wanted = _eufy_event_name(event.get("device_name"))
+        matches = [camera for camera in cameras.values() if wanted and wanted in {
+            _eufy_event_name(camera.get("display_name")), _eufy_event_name(camera.get("camera_entity_id")),
+        }]
+        if len(matches) != 1:
+            continue
+        try:
+            observed = datetime.fromisoformat(str(event.get("start") or "").replace("Z", "+00:00"))
+            if observed.tzinfo is None or not now - timedelta(days=7) <= observed <= now + timedelta(minutes=5):
+                continue
+        except (ValueError, TypeError):
+            continue
+        labels = sorted({label.strip()[:128] for label in labels[:32] if isinstance(label, str)
+                         and label.strip() and not re.fullmatch(r"stranger\d+|unknown|unrecognized", label.strip(), re.I)})
+        for label in labels:
+            links = event.get("ha_persons") if isinstance(event.get("ha_persons"), list) else []
+            linked = {item.get("entity_id") for item in links if isinstance(item, dict)
+                      and str(item.get("name") or "").strip().casefold() == label.casefold()
+                      and re.fullmatch(r"person\.[a-z0-9_]+", str(item.get("entity_id") or ""))}
+            triggers.append({"camera_entity_id": matches[0]["camera_entity_id"],
+                             "camera_name": matches[0].get("display_name"), "detected_at": observed.isoformat(),
+                             "person_name": label, "eufy_event_id": event_id,
+                             "ha_person_entity": next(iter(linked)) if len(linked) == 1 else None,
+                             "event_types": ["recognized person", "identity_source:eufy_roster"]})
+    return _record_eufy_people(triggers[:200], profiles) if triggers else 0
+
+
 def _unseen_stored_security_frames(
     token: str, sources: list[dict[str, Any]], *, limit: int = 4, diagnostics: dict[str, Any] | None = None,
 ) -> list[tuple[dict[str, Any], bytes, str, dict[str, Any]]]:
@@ -936,6 +991,14 @@ def refresh_estate_vehicle_security(
         return {"configured": True, "updated": False, "reason": "Home Assistant image access is unavailable"}
     from ..intelligence import _best_eufy_recognition_image, _home_assistant_image
 
+    homebase = {}
+    try:
+        named_people_saved = _import_eufy_named_sightings(sources)
+        homebase["named_people_saved"] = named_people_saved
+    except Exception as error:
+        # Identity metadata must remain optional when the bridge is starting.
+        named_people_saved = 0
+        homebase["identity_import_error"] = type(error).__name__
     results = []
     gate_covered = False
     def trigger_priority(trigger):
@@ -955,7 +1018,6 @@ def refresh_estate_vehicle_security(
         except Exception as error:
             results.append({"updated": False, "camera": source["camera_entity_id"], "reason": f"Event image unavailable: {type(error).__name__}"})
 
-    homebase = {}
     archive_sources = [source for source in sources if source["source_role"] in GATE_ROLES] if triggers else sources
     if archive_sources and not gate_covered:
         stored_frames = _unseen_stored_security_frames(token, archive_sources, limit=4, diagnostics=homebase)
@@ -993,7 +1055,7 @@ def refresh_estate_vehicle_security(
         with concurrent.futures.ThreadPoolExecutor(max_workers=min(3, len(selected_sources))) as executor:
             results.extend(executor.map(analyze_source, selected_sources))
     return {
-        "configured": True, "updated": any(row.get("updated") for row in results),
+        "configured": True, "updated": bool(named_people_saved) or any(row.get("updated") for row in results),
         "movements": sum(int(row.get("movements") or 0) for row in results), "results": results,
         "homebase": homebase,
         "reason": "No recurring security camera is enabled" if not results else None,
@@ -1037,7 +1099,7 @@ def _recent_recognized_sightings(selected_day: date) -> list[dict[str, Any]]:
             "camera_entity_id": row.get("camera_entity_id"), "camera_name": row.get("camera_name"),
             "observation_zone": row.get("observation_zone"), "observed_at": observed,
             "source_kind": row.get("source_kind"), "source_label": "Familiar-person detection",
-            "confidence_pct": row.get("confidence_pct"), "review_status": row.get("review_status"),
+            "confidence_pct": row.get("confidence_pct") or None, "review_status": row.get("review_status"),
         })
     for row in vehicles:
         observed = row.get("observed_at")

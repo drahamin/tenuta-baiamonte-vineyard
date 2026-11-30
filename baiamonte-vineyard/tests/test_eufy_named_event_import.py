@@ -1,0 +1,56 @@
+from contextlib import contextmanager
+from datetime import datetime, timezone, timedelta
+from app.domains import security, worker_vehicle_presence as people
+from app import intelligence
+
+
+def test_named_events_import_without_media_and_match_only_one_exact_camera(monkeypatch):
+    now = datetime.now(timezone.utc).isoformat()
+    events = [
+        {"event_id": "event-a", "source": "homebase_pro_aic", "device_name": "Garage", "start": now,
+         "ai": {"recognized_people": ["Alice", "stranger12"]},
+         "ha_persons": [{"name": "Alice", "entity_id": "person.alice"}]},
+        {"event_id": "event-b", "source": "homebase_pro_aic", "device_name": "Garage", "start": now,
+         "recognized_people": ["Bob"]},
+        {"event_id": "missing-date", "source": "homebase_pro_aic", "device_name": "Garage", "ai": {"recognized_people": ["Alice"]}},
+        {"event_id": "partial-name", "source": "homebase_pro_aic", "device_name": "Gar", "start": now, "ai": {"recognized_people": ["Alice"]}},
+        {"event_id": "bad-source", "source": "other", "device_name": "Garage", "start": now, "ai": {"recognized_people": ["Alice"]}},
+        {"event_id": "future", "source": "homebase_pro_aic", "device_name": "Garage", "start": (datetime.now(timezone.utc)+timedelta(days=1)).isoformat(), "ai": {"recognized_people": ["Alice"]}},
+    ]
+    monkeypatch.setattr(intelligence, "_eufy_evidence_events", lambda: events)
+    monkeypatch.setattr(security, "_camera_catalog", lambda: [{"entity_id": "camera.garage", "name": "Garage"}])
+    monkeypatch.setattr(security, "people_profiles", lambda: {})
+    captured = []
+    monkeypatch.setattr(people, "_record_eufy_people", lambda triggers, profiles: captured.extend(triggers) or len(triggers))
+    assert security._import_eufy_named_sightings([]) == 2
+    assert [row["person_name"] for row in captured] == ["Alice", "Bob"]
+    assert captured[0]["ha_person_entity"] == "person.alice"
+    assert captured[1]["ha_person_entity"] is None
+    assert all(row["detected_at"] == now and row["camera_entity_id"] == "camera.garage" for row in captured)
+    assert not any("image" in key for row in captured for key in row)
+    monkeypatch.setattr(security, "_camera_catalog", lambda: [{"entity_id": "camera.a", "name": "Garage"}, {"entity_id": "camera.b", "name": "Garage"}])
+    assert security._import_eufy_named_sightings([]) == 0
+
+
+def test_native_event_sightings_deduplicate_by_event_and_name_without_fake_confidence(monkeypatch):
+    rows = []
+    seen = set()
+    class Cursor:
+        rowcount = 0
+        def execute(self, _sql, values):
+            self.rowcount = int(values[9] not in seen)
+            seen.add(values[9])
+            rows.append(values)
+    @contextmanager
+    def transaction():
+        yield None, Cursor()
+    monkeypatch.setattr(people, "transaction", transaction)
+    monkeypatch.setattr(people, "estate_id", lambda: "estate")
+    trigger = {"person_name": "Alice", "camera_entity_id": "camera.garage", "camera_name": "Garage",
+               "detected_at": "2026-11-30T09:00:00+00:00", "eufy_event_id": "native-event", "ha_person_entity": "person.alice"}
+    assert people._record_eufy_people([trigger], []) == 1
+    assert people._record_eufy_people([trigger], []) == 0
+    assert rows[0][1] == "person.alice"
+    assert rows[0][6] == datetime(2026, 11, 30, 9)
+    assert rows[0][7:9] == ("eufy_familiar_person", 0)
+    assert '"provider_confidence_available": false' in rows[0][-1]
