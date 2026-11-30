@@ -1,3 +1,7 @@
+## 1.11.155
+
+- Preserve genuine zero confidence in the sightings API and use the stored provider-availability marker to distinguish absent scores. Keep native metadata provenance out of ordinary UI payloads.
+
 ## 1.11.154
 
 - Import native Eufy named-event metadata even when no vehicle-analysis cameras are configured.
