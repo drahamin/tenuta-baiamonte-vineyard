@@ -360,3 +360,25 @@ def test_parking_triggers_do_not_prevent_gate_archive_or_fallback(monkeypatch):
     ])
     assert searched == [gate]
     assert [row["camera"] for row in outcome["results"]] == ["parking", "gate"]
+
+
+def test_review_loads_sibling_detections_from_the_exact_camera_capture(monkeypatch):
+    from datetime import datetime
+    from app.domains import security
+
+    at = datetime(2026, 11, 30, 11, 27, 34, 640041)
+    first = {"id": "first", "vehicle_index": 0, "evidence_id": "crop-a", "staff_name": "First staff member"}
+    second = {"id": "second", "vehicle_index": 1, "evidence_id": "crop-b", "staff_name": "Second staff member"}
+    row = {**first, "camera_entity_id": "camera.vineyard_north", "observed_at": at}
+    monkeypatch.setattr(security, "estate_id", lambda: "estate")
+
+    def fetch(query, values):
+        assert "camera_entity_id=%s AND observed_at=%s" in query
+        assert values == ("estate", "camera.vineyard_north", at)
+        return [first, second]
+
+    monkeypatch.setattr(security, "fetch_all", fetch)
+    assert security._other_vehicles_in_frame(row) == [second]
+
+    monkeypatch.setattr(security, "fetch_all", lambda *_: [first, {**second, "vehicle_index": 0}])
+    assert security._other_vehicles_in_frame(row) == []
