@@ -1,3 +1,9 @@
+## 1.11.152
+
+- Rotate enabled access cameras by Security scan attempt and prioritize retained gate evidence.
+- Allow the HomeBase event index to finish and report archive coverage in scheduled results.
+- Keep untimed gate snapshots from creating directional crossings.
+
 ## 1.11.151
 
 - Show gate entry and exit sightings separately in Admin Security.
