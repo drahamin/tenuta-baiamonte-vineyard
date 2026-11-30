@@ -277,8 +277,8 @@ def test_giancarlo_duplicate_vehicle_correction_preserves_the_rental_history():
 
 def test_security_scheduler_uses_recurring_sources_and_frame_deduplication():
     source = open("app/domains/security.py", encoding="utf-8").read()
-    assert "if not triggers:" in source
-    assert "if bool(row.get(\"always_analyze\"))" in source
+    assert "_next_gate_camera(recurring)" in source
+    assert 'source.get("always_analyze")' in source
     assert "estate_vehicle_frame_checks" in source
     assert "known_candidates = {str(row[\"id\"]): row for row in _known_vehicle_candidates()}" in source
     assert "all_recurring=True" in source
@@ -314,7 +314,49 @@ def test_security_event_ingestion_cannot_be_scheduled_more_than_fifteen_minutes_
     source = open("app/domains/security.py", encoding="utf-8").read()
     assert 'PROCESS_MAX_MINUTES["cameras"] = 15' in controls
     assert "_fresh_security_camera_image" in source
-    assert 'row.get("source_role") == "parking"' in source
-    assert "selected_sources.append(min(" in source
+    assert 'source["source_role"] == "parking"' in source
+    assert "selected_sources.append(gate)" in source
     assert "ThreadPoolExecutor" in source
-    assert "max_workers=worker_count" in source
+    assert "max_workers=min(3, len(selected_sources))" in source
+
+
+def test_access_rotation_uses_last_attempt_and_never_selects_supporting_camera(monkeypatch):
+    import json
+    from datetime import datetime
+    from app.domains import security
+
+    supporting = {"camera_entity_id": "front_yard", "source_role": "supporting"}
+    rear = {"camera_entity_id": "rear_gate", "source_role": "entry_exit"}
+    front = {"camera_entity_id": "front_doorbell", "source_role": "doorbell"}
+    checked = {"camera": "rear_gate", "duplicate": True}
+    monkeypatch.setattr(security, "estate_id", lambda: "estate")
+    monkeypatch.setattr(security, "fetch_all", lambda *_: [{
+        "occurred_at": datetime(2026, 11, 30, 14),
+        "payload": json.dumps({"estate_security": {"results": [checked]}}),
+    }])
+    assert security._next_gate_camera([supporting, rear, front]) is front
+
+
+def test_parking_triggers_do_not_prevent_gate_archive_or_fallback(monkeypatch):
+    from app import intelligence
+    from app.domains import security
+
+    parking = {"camera_entity_id": "parking", "source_role": "parking", "always_analyze": True}
+    gate = {"camera_entity_id": "gate", "source_role": "entry_exit", "always_analyze": True}
+    searched = []
+    monkeypatch.setattr(security, "security_camera_sources", lambda **_: [parking, gate])
+    monkeypatch.setattr(security, "home_assistant_token", lambda: "token")
+    monkeypatch.setattr(intelligence, "_home_assistant_image", lambda *_, **__: (b"event", "image/jpeg"))
+    monkeypatch.setattr(intelligence, "_best_eufy_recognition_image",
+                        lambda *args: (args[2], args[3], "test"))
+    monkeypatch.setattr(security, "_unseen_stored_security_frames", lambda _, sources, **__: searched.extend(sources) or [])
+    monkeypatch.setattr(security, "_next_gate_camera", lambda _: gate)
+    monkeypatch.setattr(security, "_fresh_security_camera_image", lambda *_: (b"still", "image/jpeg"))
+    monkeypatch.setattr(security, "_save_analysis", lambda source, *args: {
+        "camera": source["camera_entity_id"], "screened": True,
+    })
+    outcome = security.refresh_estate_vehicle_security(event_triggers=[
+        {"camera_entity_id": "parking", "event_image_entity_id": "image.parking"},
+    ])
+    assert searched == [gate]
+    assert [row["camera"] for row in outcome["results"]] == ["parking", "gate"]

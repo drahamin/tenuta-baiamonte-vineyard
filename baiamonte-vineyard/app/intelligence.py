@@ -104,7 +104,7 @@ _integration_lock = asyncio.Lock()
 _whatsapp_cache: dict[str, tuple[float, str, dict[str, Any]]] = {}
 _ha_states_cache: tuple[float, list[dict[str, Any]]] | None = None
 _ha_states_cache_lock = threading.Lock()
-_eufy_evidence_cache: tuple[float, list[dict[str, Any]]] | None = None
+_eufy_evidence_cache: tuple[float, list[dict[str, Any]], list[str]] | None = None
 _eufy_evidence_cache_lock = threading.Lock()
 _ha_users_cache: tuple[float, list[dict[str, Any]]] | None = None
 _ha_users_cache_lock = threading.Lock()
@@ -538,22 +538,26 @@ def _eufy_event_name(value: Any) -> str:
     return " ".join(word for word in words if word not in ignored)
 
 
-def _eufy_evidence_events() -> list[dict[str, Any]]:
+def _eufy_evidence_events(*, diagnostics: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Return a short-lived index of stored Eufy events for image selection."""
     global _eufy_evidence_cache
     with _eufy_evidence_cache_lock:
         now = time.monotonic()
-        if _eufy_evidence_cache and now - _eufy_evidence_cache[0] < 30:
-            return _eufy_evidence_cache[1]
-        response = _ha_post(
-            "/services/eufy_security/search_events?return_response",
-            {"source": "hybrid", "days": 2, "max_results": 200},
-        )
-        payload = response.get("service_response", response) if isinstance(response, dict) else {}
-        events = payload.get("events") if isinstance(payload, dict) else []
-        result = [event for event in (events or []) if isinstance(event, dict)]
-        _eufy_evidence_cache = (now, result)
-        return result
+        if not _eufy_evidence_cache or now - _eufy_evidence_cache[0] >= 30:
+            response = _ha_post(
+                "/services/eufy_security/search_events?return_response",
+                {"source": "hybrid", "days": 2, "max_results": 200},
+                timeout=80,
+            )
+            payload = response.get("service_response", response) if isinstance(response, dict) else {}
+            events = payload.get("events") if isinstance(payload, dict) else []
+            warnings = payload.get("warnings") if isinstance(payload, dict) else []
+            result = [event for event in (events or []) if isinstance(event, dict)]
+            notes = [note[:160] for note in (warnings or []) if isinstance(note, str)][:8]
+            _eufy_evidence_cache = (time.monotonic(), result, notes)
+        if diagnostics is not None:
+            diagnostics["index_warnings"] = _eufy_evidence_cache[2]
+        return _eufy_evidence_cache[1]
 
 
 def _best_eufy_recognition_image(

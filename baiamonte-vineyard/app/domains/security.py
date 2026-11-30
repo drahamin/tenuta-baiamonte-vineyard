@@ -95,6 +95,7 @@ def _stored_event_source(event: dict[str, Any], sources: list[dict[str, Any]]) -
         names = {
             _eufy_event_name(source.get("display_name")),
             _eufy_event_name(source.get("camera_entity_id")),
+            _eufy_event_name(canonical_camera_name(str(source.get("camera_entity_id") or ""))),
         } - {""}
         score = max(
             (3 if event_name == name else 2 if event_name in name or name in event_name else 0 for name in names),
@@ -109,21 +110,26 @@ def _stored_event_source(event: dict[str, Any], sources: list[dict[str, Any]]) -
 
 
 def _unseen_stored_security_frames(
-    token: str, sources: list[dict[str, Any]], *, limit: int = 4,
+    token: str, sources: list[dict[str, Any]], *, limit: int = 4, diagnostics: dict[str, Any] | None = None,
 ) -> list[tuple[dict[str, Any], bytes, str, dict[str, Any]]]:
     """Load recent saved Eufy frames that the periodic sensor poll could miss."""
     from ..intelligence import _eufy_evidence_events
 
     try:
-        events = _eufy_evidence_events()
-    except Exception:
+        events = _eufy_evidence_events(diagnostics=diagnostics)
+    except Exception as error:
+        if diagnostics is not None:
+            diagnostics["index_error"] = type(error).__name__
         return []
+    if diagnostics is not None:
+        diagnostics["indexed"] = len(events)
     now = datetime.now(timezone.utc)
     candidates: list[tuple[datetime, dict[str, Any], dict[str, Any]]] = []
+    gate_events = []
     for event in events:
         source = _stored_event_source(event, sources)
         media_path = str(event.get("recognition_image_url") or "")
-        if not source or not media_path.startswith("/api/baiamonte_eufy/evidence/"):
+        if not source:
             continue
         try:
             observed_at = datetime.fromisoformat(str(event.get("start") or "").replace("Z", "+00:00"))
@@ -134,10 +140,20 @@ def _unseen_stored_security_frames(
             continue
         if observed_at < now - timedelta(days=2) or observed_at > now + timedelta(minutes=5):
             continue
-        candidates.append((observed_at, source, event))
+        if source["source_role"] in GATE_ROLES and observed_at.astimezone(ROME).date() == now.astimezone(ROME).date():
+            gate_events.append({
+                "camera": source["camera_entity_id"], "at": observed_at.isoformat(),
+                "recognition_frame_available": bool(media_path),
+            })
+        if media_path.startswith("/api/baiamonte_eufy/evidence/"):
+            candidates.append((observed_at, source, event))
 
+    if diagnostics is not None:
+        diagnostics["gate_events_today"] = gate_events[:24]
+        diagnostics["eligible_gate_frames"] = sum(source["source_role"] in GATE_ROLES for _, source, _ in candidates)
     frames: list[tuple[dict[str, Any], bytes, str, dict[str, Any]]] = []
-    for observed_at, source, event in sorted(candidates, key=lambda item: item[0], reverse=True):
+    ordered = sorted(candidates, key=lambda item: (item[1]["source_role"] in GATE_ROLES, item[0]), reverse=True)
+    for observed_at, source, event in ordered[:12]:
         request = urllib.request.Request(
             "http://supervisor/core" + str(event["recognition_image_url"]),
             headers={"Authorization": f"Bearer {token}", "Accept": "image/jpeg,image/png,image/webp"},
@@ -717,6 +733,8 @@ def _save_analysis(
         for index, row in enumerate(rows):
             movement = str(row.get("movement_state") or "unknown").casefold()
             movement = movement if movement in MOVEMENTS else "unknown"
+            if not trigger and source.get("source_role") in GATE_ROLES and movement in {"entry", "exit"}:
+                movement = "unknown"
             direction = str(row.get("front_direction") or "unclear").casefold()
             if direction not in {"left", "right", "toward_camera", "away_from_camera", "unclear"}:
                 direction = "unclear"
@@ -879,11 +897,35 @@ def _backfill_recent_plate_evidence(limit: int = 4) -> dict[str, Any] | None:
     return {"updated": any(row.get("updated") for row in results), "checked": len(results), "results": results}
 
 
+def _next_gate_camera(sources: list[dict[str, Any]]) -> dict[str, Any] | None:
+    gates = [source for source in sources if source["source_role"] in GATE_ROLES]
+    if not gates:
+        return None
+    latest_attempt = {}
+    runs = fetch_all(
+        "SELECT occurred_at,payload FROM integration_events WHERE estate_id=%s "
+        "AND integration_name='camera-awareness' AND event_type='scheduled_sync' "
+        "AND occurred_at>=UTC_TIMESTAMP()-INTERVAL 24 HOUR ORDER BY occurred_at DESC LIMIT 96",
+        (estate_id(),),
+    )
+    for run in runs:
+        try:
+            result = json.loads(run.get("payload") or "{}").get("estate_security") or {}
+        except (TypeError, ValueError, AttributeError):
+            continue
+        for item in result.get("results") or []:
+            if isinstance(item, dict) and item.get("camera"):
+                latest_attempt.setdefault(str(item["camera"]), run["occurred_at"])
+    return min(gates, key=lambda source: latest_attempt.get(str(source["camera_entity_id"])) or datetime.min)
+
+
 def refresh_estate_vehicle_security(
     *, event_triggers: list[dict[str, Any]] | None = None, force: bool = False,
     all_recurring: bool = False,
 ) -> dict[str, Any]:
     sources = security_camera_sources(enabled_only=True)
+    if not sources:
+        return {"configured": False, "updated": False, "reason": "Add at least one security camera"}
     by_entity = {str(row["camera_entity_id"]): row for row in sources}
     triggers = [
         row for row in (event_triggers or [])
@@ -891,91 +933,70 @@ def refresh_estate_vehicle_security(
     ]
     token = home_assistant_token()
     if not token:
-        return {"configured": bool(sources), "updated": False, "reason": "Home Assistant image access is unavailable"}
+        return {"configured": True, "updated": False, "reason": "Home Assistant image access is unavailable"}
     from ..intelligence import _best_eufy_recognition_image, _home_assistant_image
 
     results = []
-    for trigger in sorted(triggers, key=lambda row: str(row.get("detected_at") or ""), reverse=True)[:4]:
+    gate_covered = False
+    def trigger_priority(trigger):
+        source = by_entity[str(trigger["camera_entity_id"])]
+        return source["source_role"] in GATE_ROLES, str(trigger.get("detected_at") or "")
+
+    for trigger in sorted(triggers, key=trigger_priority, reverse=True)[:4]:
         source = by_entity[str(trigger["camera_entity_id"])]
         try:
             image, content_type = _home_assistant_image(token, str(trigger["event_image_entity_id"]), image_entity=True)
-            image, content_type, image_source = _best_eufy_recognition_image(
-                token, trigger, image, content_type,
-            )
-            trigger["recognition_image_source"] = image_source
-            results.append(_save_analysis(source, image, content_type, trigger))
+            image, content_type, image_source = _best_eufy_recognition_image(token, trigger, image, content_type)
+            trigger = {**trigger, "recognition_image_source": image_source}
+            result = _save_analysis(source, image, content_type, trigger)
+            results.append(result)
+            if source["source_role"] in GATE_ROLES:
+                gate_covered |= bool(result.get("updated") or result.get("screened") or result.get("duplicate"))
         except Exception as error:
             results.append({"updated": False, "camera": source["camera_entity_id"], "reason": f"Event image unavailable: {type(error).__name__}"})
-    if not triggers:
-        stored_frames = _unseen_stored_security_frames(token, sources, limit=4)
-        for source, image, content_type, trigger in stored_frames:
-            results.append(_save_analysis(source, image, content_type, trigger))
-        if stored_frames:
-            return {
-                "configured": bool(sources), "updated": any(row.get("updated") for row in results),
-                "movements": sum(int(row.get("movements") or 0) for row in results), "results": results,
-                "reason": None,
-            }
-        preferred = sorted(sources, key=lambda row: (not bool(row.get("always_analyze")), int(row.get("sort_order") or 0)))
-        if not preferred:
-            return {"configured": False, "updated": False, "reason": "Add at least one security camera"}
-        if force:
-            selected_sources = [row for row in preferred if bool(row.get("always_analyze"))] if all_recurring else preferred[:1]
-            selected_sources = selected_sources or preferred[:1]
-        else:
-            recurring = [row for row in preferred if bool(row.get("always_analyze"))]
-            if not recurring:
-                selected_sources = []
-            else:
-                activity = {
-                    str(row.get("camera_entity_id") or ""): row.get("checked_at")
-                    for row in fetch_all(
-                        "SELECT camera_entity_id,MAX(checked_at) checked_at FROM estate_vehicle_frame_checks "
-                        "WHERE estate_id=%s GROUP BY camera_entity_id",
-                        (estate_id(),),
-                    )
-                }
-                # Presence is a current-state question, so the parking view is
-                # checked every cycle.  Rotate one access view alongside it to
-                # recover entries/exits when Eufy's short-lived event sensors
-                # or retained-event index fail to report a vehicle.
-                parking = [row for row in recurring if row.get("source_role") == "parking"]
-                access = [row for row in recurring if row.get("source_role") != "parking"]
-                selected_sources = parking[:1]
-                if access:
-                    selected_sources.append(min(
-                        access,
-                        key=lambda row: activity.get(str(row["camera_entity_id"])) or datetime.min,
-                    ))
-                selected_sources = selected_sources or [min(
-                    recurring,
-                    key=lambda row: activity.get(str(row["camera_entity_id"])) or datetime.min,
-                )]
-        if not selected_sources:
-            return {
-                "configured": bool(sources), "updated": False, "movements": 0, "results": [],
-                "reason": "No recurring security camera is enabled",
-            }
-        def analyze_source(source: dict[str, Any]) -> dict[str, Any]:
-            try:
-                # Camera proxies may retain an old still while a battery camera
-                # sleeps.  Explicit capture is required for truthful presence,
-                # both during scheduled checks and the administrator action.
-                image, content_type = _fresh_security_camera_image(token, str(source["camera_entity_id"]))
-                return _save_analysis(source, image, content_type, None)
-            except Exception as error:
-                return {"updated": False, "camera": source["camera_entity_id"], "reason": f"Camera unavailable: {type(error).__name__}"}
 
-        # A six-camera manual scan previously ran serially and regularly
-        # exceeded the browser timeout.  Bounded parallelism keeps camera and
-        # OpenAI load controlled while allowing the result to return promptly.
-        worker_count = min(3, len(selected_sources))
-        with concurrent.futures.ThreadPoolExecutor(max_workers=worker_count) as executor:
+    homebase = {}
+    archive_sources = [source for source in sources if source["source_role"] in GATE_ROLES] if triggers else sources
+    if archive_sources and not gate_covered:
+        stored_frames = _unseen_stored_security_frames(token, archive_sources, limit=4, diagnostics=homebase)
+        for source, image, content_type, trigger in stored_frames:
+            try:
+                result = _save_analysis(source, image, content_type, trigger)
+                results.append(result)
+                if source["source_role"] in GATE_ROLES:
+                    gate_covered |= bool(result.get("updated") or result.get("screened") or result.get("duplicate"))
+            except Exception as error:
+                results.append({"updated": False, "camera": source["camera_entity_id"], "reason": f"Retained frame failed: {type(error).__name__}"})
+
+    recurring = [source for source in sources if source.get("always_analyze")]
+    if force:
+        selected_sources = (recurring if all_recurring else sources[:1]) or sources[:1]
+    else:
+        parking = [source for source in recurring if source["source_role"] == "parking"]
+        selected_sources = parking[:1] if not results else []
+        if not gate_covered:
+            gate = _next_gate_camera(recurring)
+            if gate:
+                selected_sources.append(gate)
+        if not results and not selected_sources:
+            selected_sources = recurring[:1]
+
+    def analyze_source(source: dict[str, Any]) -> dict[str, Any]:
+        camera = str(source["camera_entity_id"])
+        try:
+            image, content_type = _fresh_security_camera_image(token, camera)
+            return _save_analysis(source, image, content_type, None)
+        except Exception as error:
+            return {"updated": False, "camera": camera, "reason": f"Camera unavailable: {type(error).__name__}"}
+
+    if selected_sources:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(3, len(selected_sources))) as executor:
             results.extend(executor.map(analyze_source, selected_sources))
     return {
-        "configured": bool(sources), "updated": any(row.get("updated") for row in results),
+        "configured": True, "updated": any(row.get("updated") for row in results),
         "movements": sum(int(row.get("movements") or 0) for row in results), "results": results,
-        "reason": "No new selected camera event" if not results else None,
+        "homebase": homebase,
+        "reason": "No recurring security camera is enabled" if not results else None,
     }
 
 
