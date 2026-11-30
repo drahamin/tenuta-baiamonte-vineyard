@@ -37,3 +37,44 @@ def test_shared_plate_configuration_never_selects_a_person():
     security._resolve_exact_plate_identity(row, staff, [])
     assert row["staff_person_entity"] is None
     assert row["known_vehicle_id"] is None
+
+
+def test_parking_uses_individual_crops_and_unique_matches():
+    import io
+    from PIL import Image
+
+    image = Image.new("RGB", (200, 100), "red")
+    image.paste("blue", (100, 0, 200, 100))
+    frame = io.BytesIO()
+    image.save(frame, format="PNG")
+    rows = [{"vehicle_box": [0, 0, 500, 1000]}, {"vehicle_box": [500, 0, 1000, 1000]}]
+    crops = security._parking_vehicle_crops(frame.getvalue(), rows)
+    assert list(crops) == [0, 1]
+    first, second = (Image.open(io.BytesIO(crop)).getpixel((50, 50)) for crop in crops.values())
+    assert first[0] > first[2]
+    assert second[2] > second[0]
+
+    known = [
+        {"id": "golf", "vehicle_make": "Volkswagen", "vehicle_model": "Golf", "vehicle_color": "silver"},
+        {"id": "opel", "vehicle_make": "Opel", "vehicle_model": "Corsa", "vehicle_color": "silver"},
+    ]
+    golf = {"make": "VW", "model": "Golf", "color": "silver", "appearance_confidence": .94}
+    opel = {"make": "Opel", "model": "Corsa", "color": "silver", "appearance_confidence": .95}
+    security._suggest_parking_matches(rows, {0: golf, 1: opel}, known)
+    assert [row.get("known_vehicle_id") for row in rows] == ["golf", "opel"]
+    assert not any(row.get("staff_person_entity") or row.get("_exact_plate_identity") for row in rows)
+
+    conflicting = [{}, {}]
+    security._suggest_parking_matches(conflicting, {0: golf, 1: golf}, known)
+    assert not any(row.get("known_vehicle_id") for row in conflicting)
+    security._suggest_parking_matches(conflicting, {0: {**opel, "model": None}, 1: {**golf, "appearance_confidence": .6}}, known)
+    assert not any(row.get("known_vehicle_id") for row in conflicting)
+
+
+def test_multi_car_parking_does_not_search_adjacent_body_for_plate(monkeypatch):
+    monkeypatch.setattr(security, "_plate_crop", lambda *_: None)
+    def unsafe_search(*args):
+        raise AssertionError("A lower-body crop could include the adjacent car")
+    monkeypatch.setattr(security, "_vehicle_plate_search_crop", unsafe_search)
+    rows = [{"vehicle_box": [0, 0, 400, 400]}, {"vehicle_box": [500, 500, 900, 900]}]
+    assert security._enrich_plate_reads(b"source", rows, "Main Parking", tight_only=True) == rows

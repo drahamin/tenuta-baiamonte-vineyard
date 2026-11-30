@@ -1,8 +1,8 @@
 {
   "manifest_schema": 1,
-  "release_id": "baiamonte-tv-today-neutral-background-1.11.149",
-  "release_version": "1.11.149",
-  "reviewed_base_commit": "e2ff2fa177a7959ad89ff1600a35e009a4b3b20f",
+  "release_id": "baiamonte-security-parking-vehicle-evidence-1.11.150",
+  "release_version": "1.11.150",
+  "reviewed_base_commit": "510526777a8fbbc229924004ac34f13a7c6fe918",
   "expected_entrypoint": [
     "python3",
     "/entrypoint.py"
@@ -35,7 +35,7 @@
     "app/domains/payroll.py": "c04fa42f4b0342f6cf19ca4db099467889e69a113ea07ec2a122f9ea03cd38e8",
     "app/domains/payroll_admin_routes.py": "80aa5540240caa5167cb5f24543a97a744a15211478a12dea657b7d75dcc76f3",
     "app/static/app.js": "b5e980a8e40cb933ea2d2c77ca457b17be075d93d749e060ffb94b99a33ce133",
-    "app/static/index.html": "f768b94e1362a979b09330d611c474c1ff4326216a0a41cc749ce5a5babe1850",
+    "app/static/index.html": "0fc09a138cd13e68d6de162343a4cfb744f6e992c0d4bc9f2d09c6739456f4e5",
     "app/static/assets/cellar.js": "efe46bba2572555a9ec3ffb8cd464c38ce89ecbc1072b890123c8efc35c10163",
     "app/static/control-center.css": "dfd95ce1b3d450cb01795e92f1b49dc51c2eb0b297fcd3d3b782806c835736c0",
     "app/static/assets/olives-planning.js": "42c1280fd31cc1eef020f11a2afedc530b665c371295a02f2e368c5cf2c7f829",
@@ -53,9 +53,9 @@
     "db/migrations/232_mobile_intake_source_drafts.sql": "1fac17fcfd633432de592062dc7cc998db85767175aaf965257b3f2385e8ec26",
     "db/migrations/233_mobile_intake_result_upgrade.sql": "dff48185a6e3534f8d6d9f58ddbe058783982fda0a85d6970cbdd7a074ec87e5",
     "db/migrations/234_direct_mobile_sessions.sql": "c6520b208fff4a7fe0c8067fd1287ae5ee53e7bb9b89b6ff424dbb4747657cd6",
-    "config.yaml": "441a8f9e92bf9f783f5b9fc4018db50bfce817dcd59595bcb805bba9c61847d1",
+    "config.yaml": "a81393694008095be5ac530e9832802406e2e16cdab3db4791b130e9d5fdce85",
     "Dockerfile": "96cdf45df8764d463a3586a9ae381bf1240e91a09429a4c51e9e54b3b11edac2",
-    "CHANGELOG.md": "c7bc33e670439fbad3e7e40c4c8a808604fb6131f3a5c250fa3b36d18ef67005",
+    "CHANGELOG.md": "98fe6486b4912f6bd1637b5258938b2d2c84c47a043484e2b7216e5ad20028e6",
     "app/domains/enology_process.py": "393c647bde64716ad03394c3415ffa6e1f867aca9dff4b43d292b350d0e141b9",
     "app/domains/laffort_catalog.py": "cece5ac3c8358b071ba5fe5230e8e2a0c10cb40cd059ef07ac1b01726ffe5117",
     "app/static/assets/enology-process.js": "ba0089c19c984d5e584ee118fc5601611eb2321bd0d5f3b423c126a2a7a959b7",
@@ -73,7 +73,7 @@
     "app/remote_static/remote-read.js": "9ebb7321fc1b621ad04618f7c9cb69714fbf38df3b13d249916166ff34d77cda",
     "app/remote_static/remote-read.css": "bf2deb1d54f8c87b617530a534814da77e4aa2e80363a10574c38b1a066afaec",
     "app/domains/people_roles.py": "2bfaa0903626627c952d475aa67ae407a9ef77a1500b6529991fa0ad81fa0a8b",
-    "app/domains/security.py": "54fc5143f5e6cd167d1f2246b98d79d4e20337b21d62a415ece49928cf377f8e",
+    "app/domains/security.py": "cd4dbf543c4c971438a2d5750720f081fe1441084c5affbe4eca2940dc5b04cf",
     "app/domains/mobile_energy_live.py": "a52794f661893e065f72900d7df82f1537cc10f910956ed2f3dd067206d42a1f",
     "app/domains/mobile_energy_projection.py": "aadf65043887188d2181f309898ebcfde96ce2caf6a6a4f45707dbb1da7cca5e",
     "app/domains/mobile_reporting_reads.py": "406d3f77996891bc0523955eb8cdd6923a915e542a4a8c615f83691d633d8d48",
@@ -120,7 +120,8 @@
     "app/static/display-extra.css": "49781231c141bf87a322a764325b2da3427e9f9dd41f7f717c4c02a787d8b67c",
     "app/static/assets/display-estate-default.css": "1d269d85d8a55c79c92cd25be8b6289c500bd0d89190e155be91ec05f82e39e5",
     "app/domains/camera_preview.py": "38d0e840135434b6f9f107f452c7a451b9dbf63db1db2293f34c2da542f33c71",
-    "app/static/assets/tv-config.js": "e6c8c0c5cf7f1c0cb54c8c5b9861dbda08f6d1a9fb81c8047c6119ad612a002c"
+    "app/static/assets/tv-config.js": "e6c8c0c5cf7f1c0cb54c8c5b9861dbda08f6d1a9fb81c8047c6119ad612a002c",
+    "app/static/assets/security.js": "b7bb92dfec0bd00e1a83d7f0578e151c37e5511e9fae7ee592312d0af457cc42"
   },
   "migration_dispositions": [
     {

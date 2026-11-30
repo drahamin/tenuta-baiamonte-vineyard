@@ -280,7 +280,7 @@ def test_security_scheduler_uses_recurring_sources_and_frame_deduplication():
     assert "if not triggers:" in source
     assert "if bool(row.get(\"always_analyze\"))" in source
     assert "estate_vehicle_frame_checks" in source
-    assert "Inactive vehicles are historical context only" in source
+    assert "known_candidates = {str(row[\"id\"]): row for row in _known_vehicle_candidates()}" in source
     assert "all_recurring=True" in source
     assert 'response.headers["Cache-Control"] = "private, no-store, max-age=0"' in source
 

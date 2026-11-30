@@ -432,13 +432,30 @@ def _read_plate_crop(crop: bytes, camera_name: str) -> dict[str, Any] | None:
         return None
 
 
-def _enrich_plate_reads(image: bytes, rows: list[dict[str, Any]], camera_name: str, *, verify_plate: bool = False) -> list[dict[str, Any]]:
+def _plate_is_within_vehicle(plate_box: Any, vehicle_box: Any) -> bool:
+    if any(not isinstance(box, list) or len(box) != 4 for box in (plate_box, vehicle_box)):
+        return False
+    try:
+        x1, y1, x2, y2 = map(float, plate_box)
+        left, top, right, bottom = map(float, vehicle_box)
+    except (TypeError, ValueError):
+        return False
+    return left <= x1 < x2 <= right and top <= y1 < y2 <= bottom
+
+
+def _enrich_plate_reads(
+    image: bytes, rows: list[dict[str, Any]], camera_name: str, *,
+    verify_plate: bool = False, tight_only: bool = False,
+) -> list[dict[str, Any]]:
     reads = 0
     for row in rows:
         if reads >= 2 or (not verify_plate and _plate(row.get("license_plate")) and _percent(row.get("plate_confidence")) >= 70):
             continue
-        crop = _plate_crop(image, row.get("plate_box"))
-        if not crop:
+        box = row.get("plate_box")
+        if tight_only and not _plate_is_within_vehicle(box, row.get("vehicle_box")):
+            continue
+        crop = _plate_crop(image, box)
+        if not crop and not tight_only:
             crop = _vehicle_plate_search_crop(image, row.get("vehicle_box"))
         if not crop:
             continue
@@ -447,6 +464,8 @@ def _enrich_plate_reads(image: bytes, rows: list[dict[str, Any]], camera_name: s
         plate = _read_plate_crop(crop, camera_name)
         if plate:
             row.update(plate)
+        elif verify_plate:
+            row.update(license_plate=None, plate_pattern=None, plate_country=None, plate_confidence=0)
     return rows
 
 
@@ -458,9 +477,6 @@ def _analyze_frame(
         return {"updated": False, "reason": "Visual security analysis is not configured"}
     from ..intelligence import _openai_json_request, _openai_response_body, _response_text, record_ai_usage
 
-    candidates = _staff_candidates()
-    known = _known_vehicle_candidates(include_recent_inactive=True)
-    edge_person = str((trigger or {}).get("person_name") or "").strip() or None
     homebase_ai = list((trigger or {}).get("homebase_ai_categories") or [])
     prompt = (
         "Inspect this estate security camera frame. Return JSON only as "
@@ -469,20 +485,17 @@ def _analyze_frame(
         "plate_box:[x1,y1,x2,y2]|null,vehicle_box:[x1,y1,x2,y2]|null,"
         "front_direction:'left'|'right'|'toward_camera'|'away_from_camera'|'unclear',"
         "movement_state:'entry'|'exit'|'parked'|'passing'|'unknown',confidence:0..1,"
-        "staff_person_entity:string|null,known_vehicle_id:string|null,staff_match_confidence:0..1,reason:string}]}. "
+        "reason:string}]}. "
+        "Return one row for every distinct visible vehicle, including a partially hidden one when enough of it is visible. "
+        "Check behind and beside each vehicle. Never merge overlapping vehicles or copy a plate or appearance to a different vehicle. "
         "Read a license plate only when characters are genuinely legible; never guess hidden characters. "
         "Always include a tight vehicle_box using 0..1000 coordinates. When a plate is visible, include its tight plate_box even if the characters are too small to read. "
-        "Do not identify a face or infer a driver. A staff link may use an exact configured plate, or a distinctive vehicle appearance "
-        "when only one candidate fits; otherwise return null. Eufy's on-device familiar-person label may be supporting context but is not proof of the driver. "
+        "Do not identify owners or drivers. Use null for a make, model, or color that cannot be seen reliably. "
         f"Camera: {source['display_name']}; role: {source['source_role']}; direction rule: {source['direction_rule']}. "
         "For front_right_entry, a moving vehicle front pointing right is entry and left is exit. "
         "For front_left_entry use the reverse. For toward_entry, toward camera is entry and away is exit; for away_entry use the reverse. "
         "A stationary vehicle is parked, not an entry or exit. "
-        f"On-device label: {edge_person or 'none'}. HomeBase AI object categories: {json.dumps(homebase_ai)}; "
-        "these categories and any visible Eufy marking are supporting location hints only, not identity or plate text. "
-        f"Staff vehicle candidates: {json.dumps(candidates, ensure_ascii=False)}. "
-        "Inactive vehicles are historical context only: do not match them as a current recurring vehicle. "
-        f"Administrator-confirmed known vehicles: {json.dumps(known, ensure_ascii=False, default=str)}"
+        f"HomeBase AI object categories: {json.dumps(homebase_ai)}. Use these only as location hints."
     )
     encoded = base64.b64encode(image).decode("ascii")
     body = _openai_response_body({
@@ -505,15 +518,110 @@ def _analyze_frame(
         return {"updated": False, "reason": f"Security analysis unavailable: {type(error).__name__}"}
 
 
+def _parking_vehicle_crops(image: bytes, rows: list[dict[str, Any]]) -> dict[int, bytes]:
+    """Keep a separate, original-pixel crop for each reviewable parking detection."""
+    try:
+        source = Image.open(io.BytesIO(image)).convert("RGB")
+    except OSError:
+        return {}
+    crops = {}
+    for index, row in enumerate(rows):
+        box = row.get("vehicle_box")
+        if not isinstance(box, list) or len(box) != 4:
+            continue
+        try:
+            x1, y1, x2, y2 = [max(0.0, min(1000.0, float(value))) for value in box]
+        except (TypeError, ValueError):
+            continue
+        left, right = int(x1 * source.width / 1000), int(x2 * source.width / 1000)
+        top, bottom = int(y1 * source.height / 1000), int(y2 * source.height / 1000)
+        if right - left < 24 or bottom - top < 12:
+            continue
+        output = io.BytesIO()
+        source.crop((left, top, right, bottom)).save(output, format="JPEG", quality=96, subsampling=0)
+        crops[index] = output.getvalue()
+    return crops
+
+
+def _read_parking_appearances(crops: dict[int, bytes]) -> dict[int, dict[str, Any]]:
+    settings = get_settings()
+    if not crops or not settings.openai_api_key:
+        return {}
+    from ..intelligence import _openai_json_request, _openai_response_body, _response_text, record_ai_usage
+
+    content = [{"type": "input_text", "text": (
+        "Read each numbered parking camera crop independently. Report the most prominent vehicle in that crop only. "
+        "When vehicles overlap and the target is unclear, return null details. Use visible features for make and model. "
+        "A light color and hatchback silhouette alone do not identify make or model. Do not read plates or infer ownership. "
+        "Return JSON only as {vehicles:[{index:integer,make:string|null,model:string|null,color:string|null,"
+        "vehicle_type:string|null,appearance_confidence:0..1}]}. Confidence describes the make, model and color together."
+    )}]
+    for index, crop in crops.items():
+        content.append({"type": "input_text", "text": f"Crop {index}"})
+        content.append({"type": "input_image", "image_url": f"data:image/jpeg;base64,{base64.b64encode(crop).decode('ascii')}", "detail": "high"})
+    body = _openai_response_body({
+        "model": settings.openai_model,
+        "input": [{"role": "user", "content": content}],
+        "text": {"format": {"type": "json_object"}},
+    })
+    request = urllib.request.Request(
+        "https://api.openai.com/v1/responses", data=body,
+        headers={"Authorization": f"Bearer {settings.openai_api_key}", "Content-Type": "application/json"},
+    )
+    try:
+        result = _openai_json_request(request, 35, "estate_vehicle_parking_appearance")
+        record_ai_usage("estate_vehicle_parking_appearance", result)
+        parsed = json.loads(_response_text(result) or "{}")
+        return {item["index"]: item for item in parsed.get("vehicles") or []
+                if isinstance(item, dict) and type(item.get("index")) is int and item["index"] in crops}
+    except Exception:
+        return {}
+
+
+def _appearance_signature(make: Any, model: Any, color: Any) -> tuple[str, str, str] | None:
+    make, model, color = (" ".join(str(value or "").casefold().split()) for value in (make, model, color))
+    if any(value in {"", "unknown", "unclear", "other", "car", "vehicle", "hatchback"} for value in (make, model, color)):
+        return None
+    return ("volkswagen" if make == "vw" else make, model, "gray" if color == "grey" else color)
+
+
+def _suggest_parking_matches(
+    rows: list[dict[str, Any]], appearances: dict[int, dict[str, Any]], known: list[dict[str, Any]],
+) -> None:
+    proposals: dict[str, list[tuple[dict[str, Any], float]]] = {}
+    exact_ids = {row.get("known_vehicle_id") for row in rows if row.get("_exact_plate_identity")}
+    for index, row in enumerate(rows):
+        appearance = appearances.get(index)
+        if not appearance:
+            continue
+        for key in ("make", "model", "color", "vehicle_type"):
+            row[key] = appearance.get(key)
+        confidence = _percent(appearance.get("appearance_confidence"))
+        signature = _appearance_signature(row["make"], row["model"], row["color"])
+        if not signature or confidence < 90 or row.get("_exact_plate_identity") or row.get("license_plate"):
+            continue
+        matches = [vehicle for vehicle in known if signature == _appearance_signature(
+            vehicle.get("vehicle_make"), vehicle.get("vehicle_model"), vehicle.get("vehicle_color"),
+        )]
+        if len(matches) == 1 and str(matches[0]["id"]) not in exact_ids:
+            proposals.setdefault(str(matches[0]["id"]), []).append((row, confidence))
+
+    for vehicle_id, sightings in proposals.items():
+        if len(sightings) == 1:
+            row, confidence = sightings[0]
+            row["known_vehicle_id"] = vehicle_id
+            row["staff_match_confidence"] = confidence
+
+
 def _resolve_exact_plate_identity(row: dict[str, Any], staff: list[dict[str, Any]], known: list[dict[str, Any]]) -> None:
     """An independently legible plate takes priority over an appearance match."""
-    plate = _plate(row.get("license_plate"))
+    plate = _plate_pattern(_plate(row.get("license_plate")))
     if not plate or _percent(row.get("plate_confidence")) < 70:
         return
-    vehicles = [item for item in known if _plate(item.get("license_plate")) == plate]
+    vehicles = [item for item in known if _plate_pattern(_plate(item.get("license_plate"))) == plate]
     people = {str(item["person_entity"]) for item in vehicles if item.get("person_entity")}
     people.update(str(person["person_entity"]) for person in staff
-                  if any(_plate(vehicle.get("plate")) == plate for vehicle in person.get("vehicles") or []))
+                  if any(_plate_pattern(_plate(vehicle.get("plate"))) == plate for vehicle in person.get("vehicles") or []))
     if not vehicles and not people:
         return
     row["known_vehicle_id"] = str(vehicles[0]["id"]) if len(vehicles) == 1 and len(people) <= 1 else None
@@ -528,10 +636,11 @@ def _save_analysis(
     digest = hashlib.sha256(image).hexdigest()
     camera = str(source["camera_entity_id"])
     duplicate = fetch_one(
-        "SELECT id,vehicle_visible FROM estate_vehicle_frame_checks WHERE estate_id=%s AND camera_entity_id=%s AND frame_sha256=%s LIMIT 1",
+        "SELECT id,vehicle_visible,movement_count FROM estate_vehicle_frame_checks WHERE estate_id=%s AND camera_entity_id=%s AND frame_sha256=%s LIMIT 1",
         (estate_id(), camera, digest),
     )
-    plate_backfill = bool(duplicate and duplicate.get("vehicle_visible"))
+    parking = source.get("source_role") == "parking"
+    plate_backfill = bool(duplicate and duplicate.get("vehicle_visible") and duplicate.get("movement_count") == 1 and not parking)
     plate_checked = fetch_one(
         "SELECT id FROM estate_vehicle_plate_reads WHERE estate_id=%s AND frame_sha256=%s LIMIT 1",
         (estate_id(), digest),
@@ -548,7 +657,8 @@ def _save_analysis(
     if not outcome.get("updated"):
         return {**outcome, "camera": camera, "evidence_id": evidence_id}
     parsed = outcome.get("analysis") or {}
-    if not parsed.get("vehicle_visible"):
+    rows = [row for row in parsed.get("vehicles") or [] if isinstance(row, dict)][:12]
+    if not rows:
         with transaction() as (_, cursor):
             cursor.execute(
                 "INSERT IGNORE INTO estate_vehicle_frame_checks "
@@ -559,17 +669,43 @@ def _save_analysis(
         return {"updated": False, "screened": True, "camera": camera, "evidence_id": evidence_id, "reason": "No vehicle visible"}
 
     candidates = {row["person_entity"]: row for row in _staff_candidates()}
+    # Inactive vehicles remain in history but cannot match new observations.
     known_candidates = {str(row["id"]): row for row in _known_vehicle_candidates()}
-    rows = [row for row in parsed.get("vehicles") or [] if isinstance(row, dict)][:12]
+    if plate_backfill and len(rows) != 1:
+        return {"updated": False, "duplicate": True, "camera": camera, "reason": "Plate backfill requires one vehicle in both readings"}
+    for row in rows:
+        row.update(known_vehicle_id=None, staff_person_entity=None, staff_match_confidence=0)
+    if parking and len(rows) > 1:
+        # A lower-body search can see the adjacent car's plate in this view.
+        for row in rows:
+            row.update(license_plate=None, plate_pattern=None, plate_country=None, plate_confidence=0)
     # Gate plates get an independent read from original pixels. That reader
     # receives no staff/known-plate list, so a remembered plate cannot stand in
     # for characters visible in this sighting. Keep the two-crop work bound.
     rows = _enrich_plate_reads(
         image, rows, str(source.get("display_name") or canonical_camera_name(camera)),
         verify_plate=source.get("source_role") in {"doorbell", "entry_exit"},
+        tight_only=parking and len(rows) > 1,
     )
+    plate_occurrences: dict[str, int] = {}
     for row in rows:
+        plate_key = _plate_pattern(row.get("license_plate"))
+        if plate_key:
+            plate_occurrences[plate_key] = plate_occurrences.get(plate_key, 0) + 1
+    for row in rows:
+        if plate_occurrences.get(_plate_pattern(row.get("license_plate")) or "", 0) > 1:
+            row.update(license_plate=None, plate_pattern=None, plate_country=None, plate_confidence=0)
         _resolve_exact_plate_identity(row, list(candidates.values()), list(known_candidates.values()))
+    crops = _parking_vehicle_crops(image, rows) if parking else {}
+    if crops:
+        _suggest_parking_matches(rows, _read_parking_appearances(dict(list(crops.items())[:6])), list(known_candidates.values()))
+    crop_evidence = {
+        index: archive_camera_frame(
+            crop, content_type="image/jpeg", camera_entity_id=camera, observation_zone=zone,
+            captured_at=observed_at, source_kind="security_vehicle_crop",
+        )
+        for index, crop in crops.items()
+    }
     saved = 0
     plate_updates = 0
     with transaction() as (_, cursor):
@@ -591,11 +727,14 @@ def _save_analysis(
             known_vehicle = known_candidates.get(known_vehicle_id)
             if not known_vehicle:
                 known_vehicle_id = None
-            if not person_entity and known_vehicle and known_vehicle.get("person_entity"):
+            if not person_entity and known_vehicle and row.get("_exact_plate_identity") and known_vehicle.get("person_entity"):
                 person_entity = str(known_vehicle["person_entity"])
                 person = candidates.get(person_entity) or {"name": known_vehicle.get("person_name")}
             confidence_pct = _percent(row.get("confidence"))
-            review_status = _review_status_for_finding(known_vehicle, movement, confidence_pct)
+            review_status = (
+                _review_status_for_finding(known_vehicle, movement, confidence_pct)
+                if row.get("_exact_plate_identity") else "unreviewed"
+            )
             source_key = hashlib.sha256(f"{camera}|{digest}|{index}".encode()).hexdigest()
             cursor.execute(
                 "SELECT known_vehicle_id,staff_person_entity,staff_name FROM estate_vehicle_movements "
@@ -610,11 +749,8 @@ def _save_analysis(
                 person = candidates.get(person_entity or "") or {"name": existing_movement.get("staff_name")}
             plate = _plate(row.get("license_plate"))
             pattern = _plate_pattern(row.get("plate_pattern") or plate)
-            appearance_basis = _known_vehicle_identity_basis(
-                None, person_entity, row.get("color"), row.get("make"), row.get("model"), row.get("vehicle_type"),
-            )
-            vehicle_learning_key = f"known:{known_vehicle_id}" if known_vehicle_id else (
-                f"appearance:{hashlib.sha256(appearance_basis.encode()).hexdigest()}" if appearance_basis else None
+            vehicle_learning_key = (
+                f"known:{known_vehicle_id}" if known_vehicle_id and row.get("_exact_plate_identity") else None
             )
             if row.get("_plate_read_attempted") or pattern:
                 cursor.execute(
@@ -634,7 +770,7 @@ def _save_analysis(
                 if learned_plate:
                     plate = learned_plate
                     row["plate_confidence"] = max(75.0, _percent(row.get("plate_confidence")))
-            if plate and known_vehicle_id:
+            if plate and vehicle_learning_key:
                 cursor.execute(
                     "UPDATE estate_known_vehicles SET license_plate=COALESCE(license_plate,%s),"
                     "plate_country=COALESCE(plate_country,%s) WHERE estate_id=%s AND id=%s",
@@ -667,9 +803,10 @@ def _save_analysis(
                     _percent(row.get("staff_match_confidence")), known_vehicle_id,
                     str((known_vehicle or {}).get("subject_category") or ("staff" if person_entity else "unknown")),
                     str((known_vehicle or {}).get("display_name") or "")[:180] or None,
-                    bool((known_vehicle or {}).get("flagged")), str((known_vehicle or {}).get("flag_reason") or "")[:500] or None,
+                    bool(row.get("_exact_plate_identity") and (known_vehicle or {}).get("flagged")),
+                    str((known_vehicle or {}).get("flag_reason") or "")[:500] or None if row.get("_exact_plate_identity") else None,
                     confidence_pct,
-                    json.dumps(list((trigger or {}).get("event_types") or [])), evidence_id, str(outcome.get("model") or "")[:120] or None,
+                    json.dumps(list((trigger or {}).get("event_types") or [])), crop_evidence.get(index) or evidence_id, str(outcome.get("model") or "")[:120] or None,
                     review_status, "automatic_known_vehicle" if review_status == "confirmed" else None,
                     observed_at if review_status == "confirmed" else None,
                 ),
@@ -700,7 +837,9 @@ def _backfill_recent_plate_evidence(limit: int = 4) -> dict[str, Any] | None:
         "SELECT movement.camera_entity_id,movement.camera_name,movement.evidence_id,movement.observed_at "
         "FROM estate_vehicle_movements movement "
         "LEFT JOIN estate_vehicle_plate_reads plate ON plate.estate_id=movement.estate_id AND plate.source_key=movement.source_key "
-        "WHERE movement.estate_id=%s AND movement.evidence_id IS NOT NULL AND movement.license_plate IS NULL "
+        "JOIN estate_vehicle_frame_checks frame ON frame.estate_id=movement.estate_id AND frame.evidence_id=movement.evidence_id "
+        "AND frame.camera_entity_id=movement.camera_entity_id AND frame.movement_count=1 "
+        "WHERE movement.estate_id=%s AND movement.license_plate IS NULL AND movement.movement_state<>'parked' "
         "AND plate.id IS NULL ORDER BY (movement.known_vehicle_id IS NOT NULL) DESC,movement.observed_at DESC LIMIT %s",
         (estate_id(), max(1, min(int(limit), 8))),
     )
@@ -1063,8 +1202,6 @@ def get_vehicle_movement(movement_id: str) -> dict[str, Any]:
     except (TypeError, ValueError):
         row["edge_event_types"] = []
     identity_key = str(row.pop("plate_identity_key", "") or "")
-    if not identity_key and row.get("known_vehicle_id"):
-        identity_key = f"known:{row['known_vehicle_id']}"
     if identity_key:
         pattern_rows = fetch_all(
             "SELECT plate_pattern,confidence_pct FROM estate_vehicle_plate_reads WHERE estate_id=%s AND vehicle_identity_key=%s "
@@ -1101,18 +1238,36 @@ def update_vehicle_movement(movement_id: str, payload: dict[str, Any], request: 
     if movement not in MOVEMENTS or category not in SUBJECT_CATEGORIES:
         raise HTTPException(422, "Invalid movement or category")
     person_entity = str(payload.get("staff_person_entity") or "").strip()[:255] or None
-    staff = {row["person_entity"]: row for row in _staff_candidates()}.get(person_entity or "")
     plate = _plate(payload.get("license_plate"))
     tag_label = str(payload.get("tag_label") or "")[:180] or None
     known_vehicle_id = current.get("known_vehicle_id")
+    if "known_vehicle_id" in payload:
+        known_vehicle_id = str(payload.get("known_vehicle_id") or "").strip() or None
+    selected = None
+    if known_vehicle_id:
+        selected = next((row for row in _known_vehicle_candidates() if str(row["id"]) == str(known_vehicle_id)), None)
+        if not selected:
+            raise HTTPException(422, "Choose an active known vehicle")
+        registered_plate = _plate(selected.get("license_plate"))
+        if review_status == "confirmed" and registered_plate and plate and _plate_pattern(registered_plate) != _plate_pattern(plate):
+            raise HTTPException(422, "The sighting plate conflicts with the selected known vehicle")
+        if review_status == "confirmed" and selected.get("person_entity") and person_entity and person_entity != selected["person_entity"]:
+            raise HTTPException(422, "The selected known vehicle is linked to a different person")
+        if review_status == "confirmed":
+            person_entity = selected.get("person_entity") or person_entity
+            tag_label = selected.get("display_name") or tag_label
+            category = str(selected.get("subject_category") or category)
+        elif current.get("review_status") == "unreviewed" and not current.get("staff_person_entity"):
+            person_entity = None
+    staff = {row["person_entity"]: row for row in _staff_candidates()}.get(person_entity or "")
     with transaction() as (_, cursor):
         cursor.execute(
             "UPDATE estate_vehicle_movements SET movement_state=%s,license_plate=%s,staff_person_entity=%s,staff_name=%s,subject_category=%s,"
-            "tag_label=%s,flagged=%s,flag_reason=%s,review_status=%s,reviewed_by=%s,reviewed_at=NOW(6),review_notes=%s WHERE estate_id=%s AND id=%s",
-            (movement, plate, person_entity, str((staff or {}).get("name") or "")[:180] or None, category,
+            "tag_label=%s,flagged=%s,flag_reason=%s,review_status=%s,reviewed_by=%s,reviewed_at=NOW(6),review_notes=%s,known_vehicle_id=%s WHERE estate_id=%s AND id=%s",
+            (movement, plate, person_entity, str((staff or {}).get("name") or (selected or {}).get("person_name") or "")[:180] or None, category,
              tag_label, bool(payload.get("flagged")),
              str(payload.get("flag_reason") or "")[:500] or None, review_status, request_username(request),
-             str(payload.get("review_notes") or "")[:1000] or None, estate_id(), movement_id),
+             str(payload.get("review_notes") or "")[:1000] or None, known_vehicle_id, estate_id(), movement_id),
         )
         if review_status == "confirmed":
             identity_basis = _known_vehicle_identity_basis(
@@ -1123,20 +1278,13 @@ def update_vehicle_movement(movement_id: str, payload: dict[str, Any], request: 
                 str(current.get(key) or "").strip() for key in ("vehicle_color", "vehicle_make", "vehicle_model")
             ).strip() or "Known vehicle"
             observation_increment = 0 if current.get("review_status") == "confirmed" else 1
-            if known_vehicle_id:
+            if selected:
                 cursor.execute(
-                    "UPDATE estate_known_vehicles SET display_name=%s,vehicle_type=COALESCE(%s,vehicle_type),"
-                    "vehicle_make=COALESCE(%s,vehicle_make),vehicle_model=COALESCE(%s,vehicle_model),"
-                    "vehicle_color=COALESCE(%s,vehicle_color),license_plate=COALESCE(%s,license_plate),"
-                    "plate_country=COALESCE(%s,plate_country),person_entity=COALESCE(%s,person_entity),"
-                    "person_name=COALESCE(%s,person_name),subject_category=%s,flagged=%s,flag_reason=%s,"
-                    "notes=COALESCE(%s,notes),confirmed_observations=confirmed_observations+%s,"
+                    "UPDATE estate_known_vehicles SET license_plate=COALESCE(license_plate,%s),"
+                    "flagged=%s,flag_reason=%s,confirmed_observations=confirmed_observations+%s,"
                     "first_seen_at=LEAST(COALESCE(first_seen_at,%s),%s),last_seen_at=GREATEST(COALESCE(last_seen_at,%s),%s) "
                     "WHERE estate_id=%s AND id=%s",
-                    (display_name[:180], current.get("vehicle_type"), current.get("vehicle_make"), current.get("vehicle_model"),
-                     current.get("vehicle_color"), plate, current.get("plate_country"), person_entity,
-                     str((staff or {}).get("name") or "")[:180] or None, category, bool(payload.get("flagged")),
-                     str(payload.get("flag_reason") or "")[:500] or None, str(payload.get("review_notes") or "")[:1000] or None,
+                    (plate, bool(payload.get("flagged")), str(payload.get("flag_reason") or "")[:500] or None,
                      observation_increment, current.get("observed_at"), current.get("observed_at"),
                      current.get("observed_at"), current.get("observed_at"), estate_id(), known_vehicle_id),
                 )

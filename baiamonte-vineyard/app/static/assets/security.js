@@ -7,7 +7,13 @@ async function saveSecurityReview(path,options){
   throw lastError;
 }
 
-const securityVehicleName=row=>row.tag_label||row.staff_name||row.display_name||[row.vehicle_color,row.vehicle_make,row.vehicle_model,row.vehicle_type].filter(Boolean).join(' ')||'Unidentified vehicle';
+function securityVehicleName(row){
+  const appearance=[row.vehicle_color,row.vehicle_make,row.vehicle_model,row.vehicle_type]
+    .filter(value=>value&&!['unknown','unclear'].includes(String(value).toLowerCase())).join(' ');
+  const name=row.tag_label||row.staff_name||row.display_name||appearance||'Unidentified vehicle';
+  return row.tag_label&&row.known_vehicle_id&&row.review_status==='unreviewed'&&!row.staff_name
+    ? `Possible match · ${name}` : name;
+}
 const securityDateValue=()=>$('securityDay')?.value||new Date().toLocaleDateString('en-CA',{timeZone:'Europe/Rome'});
 const securityMetric=(label,value,note='')=>`<article><small>${esc(label)}</small><strong>${esc(value)}</strong>${note?`<span>${esc(note)}</span>`:''}</article>`;
 
@@ -109,6 +115,28 @@ async function openSecurityReview(id){
   try{row=await api(`api/v1/admin/security/movements/${encodeURIComponent(id)}?_live=${Date.now()}`,{cache:'no-store',headers:{'Cache-Control':'no-cache'}})}catch(error){toast(error.message||'That vehicle observation could not be loaded');return}
   const form=$('securityMovementForm');form.reset();form.elements.id.value=row.id;form.elements.movement_state.value=row.movement_state||'unknown';form.elements.license_plate.value=row.license_plate||'';form.elements.subject_category.value=row.subject_category||'unknown';form.elements.tag_label.value=row.tag_label||row.staff_name||'';form.elements.flagged.checked=Boolean(row.flagged);form.elements.flag_reason.value=row.flag_reason||'';form.elements.review_status.value=row.review_status==='rejected'?'rejected':'confirmed';form.elements.review_notes.value=row.review_notes||'';
   const staffSelect=form.elements.staff_person_entity,linkedPerson=String(row.staff_person_entity||'');staffSelect.innerHTML='<option value="">Not linked</option>'+((securityWorkspace?.staff)||[]).map(person=>`<option value="${esc(person.person_entity)}">${esc(person.name)}</option>`).join('');staffSelect.value=[...staffSelect.options].some(option=>option.value===linkedPerson)?linkedPerson:'';staffSelect.dispatchEvent(new Event('change',{bubbles:true}));
+  const knownSelect=form.elements.known_vehicle_id;
+  const known=securityWorkspace?.known_vehicles||[];
+  knownSelect.innerHTML='<option value="">Choose a known vehicle or enter a new tag</option>'+known.map(vehicle=>
+    `<option value="${esc(vehicle.id)}">${esc(vehicle.display_name||securityVehicleName(vehicle))}</option>`).join('');
+  knownSelect.value=known.some(vehicle=>String(vehicle.id)===String(row.known_vehicle_id))?String(row.known_vehicle_id):'';
+  const syncKnown=()=>{
+    const vehicle=known.find(item=>String(item.id)===knownSelect.value);
+    form.elements.tag_label.readOnly=Boolean(vehicle);
+    if(!vehicle)return;
+    form.elements.flagged.checked=Boolean(vehicle.flagged);
+    form.elements.flag_reason.value=vehicle.flag_reason||'';
+    form.elements.tag_label.value=vehicle.display_name||'';
+    staffSelect.value=[...staffSelect.options].some(option=>option.value===vehicle.person_entity)?vehicle.person_entity:'';
+    form.elements.subject_category.value=vehicle.subject_category||'unknown';
+  };
+  knownSelect.onchange=()=>{
+    form.elements.tag_label.value='';
+    staffSelect.value='';
+    form.elements.subject_category.value='unknown';
+    syncKnown();
+  };
+  syncKnown();
   const dialog=$('securityMovementDialog');
   if(!dialog.dataset.evidenceCleanup){dialog.dataset.evidenceCleanup='true';dialog.addEventListener('close',()=>{const image=$('securityMovementEvidence')?.querySelector('img'),url=image?.dataset.objectUrl;if(url)URL.revokeObjectURL(url);if(image){image.removeAttribute('src');delete image.dataset.objectUrl}})}
   $('securityMovementTitle').textContent=securityVehicleName(row);dialog.showModal();loadSecurityReviewEvidence(row);
@@ -126,6 +154,6 @@ $('securityDay')?.addEventListener('change',loadSecurityWorkspace);
 $('securityScan')?.addEventListener('click',async event=>{const button=event.currentTarget,status=$('securityActionStatus'),label=button.textContent;button.disabled=true;button.textContent='Analyzing…';if(status)status.textContent='Checking recurring presence cameras…';try{const result=await api('api/v1/admin/security/scan',{method:'POST'}),results=result.results||[],duplicates=results.filter(row=>row.duplicate).length,checked=results.length,message=result.movements?`${result.movements} new vehicle finding${result.movements===1?'':'s'} added`:`${checked} camera${checked===1?'':'s'} checked${duplicates?` · ${duplicates} unchanged`:''}`;await loadSecurityWorkspace();if(status)status.textContent=message;toast(message)}catch(error){if(status)status.textContent=error.message;toast(error.message)}finally{button.disabled=false;button.textContent=label}});
 $('securityAddCamera')?.addEventListener('click',()=>{const list=$('securityCameraList'),catalog=JSON.parse(list.dataset.catalog||'[]');if(!catalog.length){toast('No Home Assistant cameras are currently available');return}list.insertAdjacentHTML('beforeend',securityCameraRow({enabled:true,source_role:'supporting',direction_rule:'none'},catalog));bindSecurityCameraRows()});
 $('securityCameraForm')?.addEventListener('submit',async event=>{event.preventDefault();const button=event.submitter,rows=[...$('securityCameraList').querySelectorAll('.security-camera-row')].map(node=>{const get=name=>node.querySelector(`[name="${name}"]`);return{camera_entity_id:get('camera_entity_id').value,display_name:get('display_name').value,source_role:get('source_role').value,direction_rule:get('direction_rule').value,enabled:get('enabled').checked,always_analyze:get('always_analyze').checked}});button.disabled=true;try{await saveSecurityReview('api/v1/admin/security/cameras',{method:'PUT',body:JSON.stringify({cameras:rows})});toast('Security camera pipeline saved');await loadSecurityWorkspace()}catch(error){toast(error.message)}finally{button.disabled=false}});
-$('securityMovementForm')?.addEventListener('submit',async event=>{event.preventDefault();const form=new FormData(event.currentTarget),button=event.submitter,payload={movement_state:form.get('movement_state'),license_plate:form.get('license_plate'),subject_category:form.get('subject_category'),staff_person_entity:form.get('staff_person_entity'),tag_label:form.get('tag_label'),flagged:form.get('flagged')==='on',flag_reason:form.get('flag_reason'),review_status:form.get('review_status'),review_notes:form.get('review_notes')};button.disabled=true;try{await saveSecurityReview(`api/v1/admin/security/movements/${encodeURIComponent(form.get('id'))}`,{method:'PATCH',body:JSON.stringify(payload)});$('securityMovementDialog').close();toast(payload.review_status==='confirmed'?'Observation confirmed; known-car learning updated':'Review saved');await loadSecurityWorkspace()}catch(error){toast(error.message)}finally{button.disabled=false}});
+$('securityMovementForm')?.addEventListener('submit',async event=>{event.preventDefault();const form=new FormData(event.currentTarget),button=event.submitter,payload={movement_state:form.get('movement_state'),license_plate:form.get('license_plate'),subject_category:form.get('subject_category'),staff_person_entity:form.get('staff_person_entity'),tag_label:form.get('tag_label'),known_vehicle_id:form.get('known_vehicle_id'),flagged:form.get('flagged')==='on',flag_reason:form.get('flag_reason'),review_status:form.get('review_status'),review_notes:form.get('review_notes')};button.disabled=true;try{await saveSecurityReview(`api/v1/admin/security/movements/${encodeURIComponent(form.get('id'))}`,{method:'PATCH',body:JSON.stringify(payload)});$('securityMovementDialog').close();toast(payload.review_status==='confirmed'?'Observation confirmed; known-car learning updated':'Review saved');await loadSecurityWorkspace()}catch(error){toast(error.message)}finally{button.disabled=false}});
 
 window.loadSecurityWorkspace=loadSecurityWorkspace;
