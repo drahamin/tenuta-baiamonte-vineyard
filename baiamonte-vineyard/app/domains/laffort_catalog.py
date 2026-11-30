@@ -2167,5 +2167,12 @@ def refresh_enology_additive_predictions() -> dict[str, Any]:
             saved += int(cursor.rowcount > 0)
             due += pipeline["due_count"]
             blocked += pipeline["blocked_count"]
-        cursor.execute("DELETE FROM enology_additive_prediction_snapshots WHERE estate_id=%s AND predicted_at<NOW()-INTERVAL 90 DAY", (estate_id(),))
-    return {"status": "processed", "lots": len(lots), "snapshots_saved": saved, "review_due": due, "blocked": blocked, "model_version": ADDITIVE_PREDICTION_MODEL}
+    with transaction() as (_, cursor):
+        cursor.execute(
+            "DELETE FROM enology_additive_prediction_snapshots WHERE estate_id=%s AND predicted_at<NOW()-INTERVAL 90 DAY "
+            "ORDER BY predicted_at,id LIMIT 50",
+            (estate_id(),),
+        )
+        expired_removed = cursor.rowcount
+    return {"status": "processed", "lots": len(lots), "snapshots_saved": saved, "review_due": due,
+            "blocked": blocked, "expired_snapshots_removed": expired_removed, "model_version": ADDITIVE_PREDICTION_MODEL}

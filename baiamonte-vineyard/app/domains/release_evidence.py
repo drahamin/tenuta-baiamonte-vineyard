@@ -30,6 +30,7 @@ MANIFEST_PATH = PACKAGE_ROOT / "release-manifest.json"
 EXPECTED_MIGRATIONS = (
     "232_mobile_intake_source_drafts.sql",
     "233_mobile_intake_result_upgrade.sql",
+    "238_enology_snapshot_retention_index.sql",
 )
 MOBILE_SESSION_MIGRATION = "234_direct_mobile_sessions.sql"
 ENOLOGY_MLF_MIGRATION = MLF_SCHEMA_MIGRATION

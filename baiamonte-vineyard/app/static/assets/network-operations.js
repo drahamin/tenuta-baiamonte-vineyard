@@ -27,5 +27,7 @@ function renderError(error){
 }
 async function load(force=false){if(!force&&data){render();return}const button=$('networkRefresh');if(button)button.disabled=true;if($('networkFreshness'))$('networkFreshness').textContent='Checking…';try{data=await api('api/v1/admin/network');render()}catch(error){renderError(error)}finally{if(button)button.disabled=false}}
 window.loadAdminNetwork=load;
-document.addEventListener('DOMContentLoaded',()=>{$('networkRefresh')?.addEventListener('click',()=>load(true));$('networkSearch')?.addEventListener('input',renderEquipment);document.querySelector('[data-view="admin-network"]')?.addEventListener('click',()=>load());if($('view-admin-network')?.classList.contains('active'))load();setInterval(()=>{if(!document.hidden&&$('view-admin-network')?.classList.contains('active'))load(true)},30000)});
+const bindControls=()=>{$('networkRefresh')?.addEventListener('click',()=>load(true));$('networkSearch')?.addEventListener('input',renderEquipment);document.querySelector('[data-view="admin-network"]')?.addEventListener('click',()=>load());if($('view-admin-network')?.classList.contains('active'))load();setInterval(()=>{if(!document.hidden&&$('view-admin-network')?.classList.contains('active'))load(true)},30000)};
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bindControls,{once:true});
+else bindControls();
 })();

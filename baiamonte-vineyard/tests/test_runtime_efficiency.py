@@ -98,3 +98,52 @@ def test_scheduler_staggers_remote_work_and_backs_off_failures():
     assert "await asyncio.sleep(_PROCESS_STAGGER_SECONDS.get(code, 2))" in source
     assert "retry_after[code] = _scheduler_retry_deadline" in source
     assert "retry_after[code] = datetime.now()" not in source
+
+
+def test_tv_serves_expired_cache_while_one_refresh_waits(monkeypatch):
+    from app import display_data
+
+    old = {"generated_at": "old"}
+    new = {"generated_at": "new"}
+    monkeypatch.setattr(display_data, "_display_cache", {2026: (10, old)})
+    monkeypatch.setattr(display_data.time, "monotonic", lambda: 101)
+    monkeypatch.setattr(display_data, "_build_display_payload", lambda year: new)
+    calls = []
+
+    class RunLater:
+        def __init__(self, *, target, args, daemon):
+            self.job = lambda: target(*args)
+
+        def start(self):
+            calls.append(self.job)
+
+    monkeypatch.setattr(display_data.threading, "Thread", RunLater)
+    assert display_data.display_payload(2026, allow_stale=True) is old
+    assert display_data.display_payload(2026, allow_stale=True) is old
+    assert len(calls) == 1
+    calls.pop()()
+    assert display_data.display_payload(2026, allow_stale=True) is new
+
+
+def test_eufy_archive_backs_off_local_timeouts_and_keeps_local_events(monkeypatch):
+    from app import intelligence
+
+    monkeypatch.setattr(intelligence, "_eufy_evidence_cache", None)
+    monkeypatch.setattr(intelligence, "_eufy_evidence_refreshing", False)
+    monkeypatch.setattr(intelligence, "_eufy_evidence_retry_at", 0)
+    monkeypatch.setattr(intelligence, "_eufy_local_retry_at", 0)
+    monkeypatch.setattr(intelligence, "_eufy_evidence_error", None)
+    now = [100.0]
+    monkeypatch.setattr(intelligence.time, "monotonic", lambda: now[0])
+    chosen = []
+    event = {"event_id": "confirmed-local-event", "source": "homebase_pro_aic", "start": "2026-11-30"}
+
+    def search(path, data, *, timeout):
+        chosen.append(data["source"])
+        return {"service_response": {"events": [event], "warnings": ["local_index: timeout"]}} if data["source"] == "hybrid" else {}
+
+    monkeypatch.setattr(intelligence, "_ha_post", search)
+    assert intelligence._eufy_evidence_events() == [event]
+    now[0] += 100
+    assert intelligence._eufy_evidence_events() == [event]
+    assert chosen == ["hybrid", "cloud"]

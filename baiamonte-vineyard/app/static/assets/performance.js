@@ -1,3 +1,28 @@
+function deferWorkspaceScript(method,filename){
+  let pending;
+  const load=(...args)=>{
+    if(pending)return pending;
+    pending=new Promise((resolve,reject)=>{
+      const script=document.createElement('script');
+      const version=document.querySelector('meta[name="baiamonte-version"]')?.content||'';
+      script.src=`assets/assets/${filename}.js?v=${encodeURIComponent(version)}`;
+      script.onload=()=>resolve();
+      script.onerror=()=>{script.remove();reject(new Error('Could not load this workspace.'))};
+      document.head.append(script);
+    }).then(()=>{
+      if(window[method]===load)throw new Error("Could not initialize this workspace.");
+      return window[method](...args);
+    }).catch(error=>{
+      pending=null;
+      toast(error.message);
+    });
+    return pending;
+  };
+  window[method]=load;
+}
+deferWorkspaceScript('loadAdminNetwork','network-operations');
+deferWorkspaceScript('loadRemoteErp','remote-erp');
+
 /* Release 1.7 startup and on-demand resource loading. */
 let fullWorkspaceYear=0;
 const loadViewFeatureBase=loadViewFeature;

@@ -1,3 +1,10 @@
+## 1.11.159
+
+- Serve the last good TV data while one background refresh runs and display the snapshot timestamp.
+- Use tiny, indexed enology retention batches after prediction commits.
+- Keep live camera scans independent of HomeBase index requests and back off local index timeouts.
+- Load Network and Remote ERP browser scripts when opened.
+
 ## 1.11.158
 
 - Show Security review validation inline and allow explicit vehicle-only confirmation for disputed plate evidence.

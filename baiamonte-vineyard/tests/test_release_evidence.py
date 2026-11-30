@@ -16,6 +16,7 @@ EXPECTED = {
     "232_mobile_intake_source_drafts.sql",
     "233_mobile_intake_result_upgrade.sql",
     "237_separate_grecanico_demijohn_placements.sql",
+    "238_enology_snapshot_retention_index.sql",
 }
 REVIEWED = {*EXPECTED, release_evidence.MOBILE_SESSION_MIGRATION, release_evidence.ENOLOGY_MLF_MIGRATION}
 
@@ -94,9 +95,9 @@ def test_release_evidence_route_is_admin_only_and_read_only():
 
 def test_packaged_manifest_matches_unique_release_and_exact_allowlist():
     manifest = release_evidence.load_release_manifest(ROOT / "release-manifest.json")
-    assert manifest["release_version"] == "1.11.158"
-    assert manifest["release_id"] == "baiamonte-security-review-plate-conflict-1.11.158"
-    assert manifest["reviewed_base_commit"] == "b3df57e191ff21bd8472af99d71a4fc57f7488f5"
+    assert manifest["release_version"] == "1.11.159"
+    assert manifest["release_id"] == "baiamonte-resource-tuning-1.11.159"
+    assert manifest["reviewed_base_commit"] == "325fa0d0fae3025ae3f12ee2048612be8e538f77"
     assert {"app/mcp_server.py", "app/personal_whatsapp_identity.py"} <= set(manifest["files"])
     assert "app/domains/mobile_weather_reports.py" in manifest["files"]
     assert "app/domains/mobile_cellar_projection.py" in manifest["files"]
@@ -109,7 +110,7 @@ def test_packaged_manifest_matches_unique_release_and_exact_allowlist():
     assert "app/remote_erp.py" in manifest["files"]
     assert "app/intelligence.py" in manifest["files"]
     configured = (ROOT / "config.yaml").read_text(encoding="utf-8")
-    assert 'version: "1.11.158"' in configured
+    assert 'version: "1.11.159"' in configured
     assert "app/domains/mobile_work_review_qualifier.py" in manifest["files"]
     assert "app/domains/mobile_work_review_metadata.py" in manifest["files"]
     assert "app/domains/mobile_work_review_tasks_validation.py" in manifest["files"]
