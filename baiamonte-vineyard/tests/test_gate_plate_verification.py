@@ -119,3 +119,60 @@ def test_gate_counts_exclude_parking_movements_and_rejections():
     assert security._gate_sighting_counts(sightings, sources) == {
         "gate_entries": 1, "gate_exits": 1, "gate_confirmed": 1,
     }
+
+
+def test_review_reuses_registered_plate_across_spelling_formats():
+    known = [{"id": "golf", "license_plate": "AA-100-BB", "person_entity": "person.one"},
+             {"id": "opel", "license_plate": "CC200DD", "person_entity": "person.two"}]
+    assert security._review_registered_vehicle(known, {}, None, None, "AA100BB") is known[0]
+    assert security._known_vehicle_identity_basis("AA 100 BB", None, None, None, None, None) == "plate:AA100BB"
+
+
+def test_vehicle_only_review_links_car_without_changing_its_registered_plate(monkeypatch):
+    from contextlib import contextmanager
+    from fastapi import HTTPException
+    import pytest
+
+    current = {"id": "sighting", "review_status": "unreviewed", "plate_confidence_pct": 78}
+    known = {"id": "golf", "license_plate": "AA100BB", "person_entity": "person.one",
+             "display_name": "Silver Golf", "subject_category": "staff"}
+
+    class Cursor:
+        def __init__(self):
+            self.writes = []
+            self.statement = ""
+
+        def execute(self, statement, values):
+            self.statement = statement
+            if statement.startswith(("UPDATE", "INSERT")):
+                self.writes.append((statement, values))
+
+        def fetchone(self):
+            return current if "estate_vehicle_movements" in self.statement else {"id": "estate"}
+
+        def fetchall(self):
+            return [known]
+
+    cursor = Cursor()
+
+    @contextmanager
+    def transaction():
+        yield None, cursor
+
+    monkeypatch.setattr(security, "transaction", transaction)
+    monkeypatch.setattr(security, "estate_id", lambda: "estate")
+    monkeypatch.setattr(security, "_staff_candidates", lambda: [])
+    monkeypatch.setattr(security, "request_username", lambda _: "operator")
+    monkeypatch.setattr(security, "audit", lambda *args: None)
+    payload = {"known_vehicle_id": "golf", "license_plate": "AB100BB", "movement_state": "exit",
+               "subject_category": "staff", "review_status": "confirmed"}
+    with pytest.raises(HTTPException, match="registered plate"):
+        security.update_vehicle_movement("sighting", payload, None)
+    assert not cursor.writes
+
+    response = security.update_vehicle_movement("sighting", {**payload, "confirm_vehicle_only": True}, None)
+    assert response["plate_disputed"] is True
+    assert response["known_vehicle_id"] == "golf"
+    assert cursor.writes[0][1][:3] == ("exit", None, True)
+    assert cursor.writes[1][1][0] is None
+    assert len(cursor.writes) == 2

@@ -1,3 +1,9 @@
+## 1.11.158
+
+- Show Security review validation inline and allow explicit vehicle-only confirmation for disputed plate evidence.
+- Reuse registered vehicles when plates or unique staff and appearance records match.
+- Keep confirmed and rejected reviews out of the default list, with filters for each status.
+
 ## 1.11.157
 
 - Deliver all TV layout styles with the page to prevent partially styled kiosk screens after a restart.
