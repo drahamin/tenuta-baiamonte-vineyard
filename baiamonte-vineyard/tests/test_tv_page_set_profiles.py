@@ -74,3 +74,23 @@ def test_admin_tv_response_contains_each_device_assignment(monkeypatch):
     assert devices["office-samsung"]["page_set"] == "estate-default"
     assert devices["samsung-frame-32"]["page_set"] == "original"
     assert devices["vineyard-kiosk"]["page_set"] == "original"
+
+
+def test_tv_page_ships_every_layout_stylesheet_with_the_document(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import display_server
+
+    monkeypatch.setattr(display_server, "runtime_option", lambda key, default=None: default)
+    monkeypatch.setattr(display_server, "addon_version", lambda: "1.2.3")
+    client = TestClient(display_server.display_app)
+    for page_set in ("original", "estate-default"):
+        response = client.get("/tv", params={"page_set": page_set})
+        assert response.status_code == 200
+        assert response.headers["X-Baiamonte-TV-Page-Set"] == page_set
+        assert 'rel="stylesheet"' not in response.text
+        assert 'data-tv-source="display.css"' in response.text
+        assert 'data-tv-source="display-theme.css"' in response.text
+        assert 'data-tv-source="display-extra.css"' in response.text
+        assert 'data-tv-source="assets/display-estate-default.css"' in response.text
+        assert ".traffic-shell{display:grid" in response.text
+        assert 'src="assets/display.js?v=1.2.3"' in response.text

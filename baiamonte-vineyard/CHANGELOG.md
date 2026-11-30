@@ -1,3 +1,8 @@
+## 1.11.157
+
+- Deliver all TV layout styles with the page to prevent partially styled kiosk screens after a restart.
+- Correct the Estate default stylesheet path in the static template.
+
 ## 1.11.156
 
 - Show the other detected vehicles in the same Security review with independent staff and known-vehicle assignments.

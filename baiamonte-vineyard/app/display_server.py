@@ -10,6 +10,7 @@ import urllib.parse
 import urllib.request
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -305,8 +306,19 @@ def _display_page_set(request: Request) -> tuple[str, str]:
     return device_id, page_set
 
 
+@lru_cache(maxsize=1)
+def _display_document(root: Path) -> str:
+    """Deliver all kiosk layout styles in the same response as the page."""
+    document = (root / "display.html").read_text(encoding="utf-8")
+    for filename in ("display.css", "display-theme.css", "display-extra.css", "assets/display-estate-default.css"):
+        link = f'<link rel="stylesheet" href="assets/{filename}?v=__ASSET_VERSION__">'
+        css = (root / filename).read_text(encoding="utf-8")
+        document = document.replace(link, f'<style data-tv-source="{filename}">\n{css}\n</style>', 1)
+    return document
+
+
 def _display_home(request: Request) -> HTMLResponse:
-    document = (static_dir / "display.html").read_text(encoding="utf-8").replace("__ASSET_VERSION__", addon_version())
+    document = _display_document(static_dir).replace("__ASSET_VERSION__", addon_version())
     device_id, page_set = _display_page_set(request)
     document = document.replace("__TV_PAGE_SET__", page_set).replace("__TV_DEVICE_ID__", device_id)
     user_agent = request.headers.get("user-agent", "").casefold()
