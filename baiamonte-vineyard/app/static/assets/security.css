@@ -35,3 +35,17 @@
 .security-other-vehicle header small {
   color: var(--muted);
 }
+
+.security-review-save-feedback {
+  margin: 10px 0;
+}
+.security-review-save-feedback p {
+  color: var(--muted);
+  margin: 0 0 8px;
+}
+.security-review-save-feedback p:empty {
+  display: none;
+}
+.security-review-save-feedback p[role="alert"] {
+  color: var(--gold);
+}

@@ -72,7 +72,9 @@ function bindSecurityMovements(list){
 
 function renderSecurityMovements(rows){
   const list=$('securityMovementList');
-  if(!rows.length){list.className='security-movement-list empty';list.textContent='No vehicle observations for this day.';return}
+  const filter=$('securityLedgerFilter')?.value||'unreviewed';
+  if(filter!=='all')rows=rows.filter(row=>row.review_status===filter);
+  if(!rows.length){list.className='security-movement-list empty';list.textContent='No sightings in this view for the selected day.';return}
   list.className='security-movement-list';
   list.innerHTML=rows.map(securityMovementMarkup).join('');bindSecurityMovements(list);
 }
@@ -164,6 +166,39 @@ function renderParkingGateContext(form, candidates){
   }
 }
 
+const normalizeReviewPlate=value=>String(value||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+const reviewPlateConflict=(plate,vehicle)=>Boolean(normalizeReviewPlate(plate)&&normalizeReviewPlate(vehicle?.license_plate)
+  &&normalizeReviewPlate(plate)!==normalizeReviewPlate(vehicle.license_plate));
+const reviewVehicleOption=vehicle=>{
+  const plate=vehicle.license_plate?` · ${vehicle.license_plate}`:' · no registered plate';
+  return `<option value="${esc(vehicle.id)}">${esc((vehicle.display_name||securityVehicleName(vehicle))+plate)}</option>`;
+};
+
+function setupReviewSaveFeedback(form,known){
+  let feedback=form.querySelector('#securityReviewSaveFeedback');
+  if(!feedback){
+    feedback=document.createElement('div');
+    feedback.id='securityReviewSaveFeedback';
+    feedback.className='security-review-save-feedback';
+    feedback.innerHTML='<p role="status" data-review-message></p><button class="secondary" type="submit" data-vehicle-only hidden>Confirm vehicle only</button>';
+    form.querySelector('.dialog-actions').before(feedback);
+  }
+  const message=feedback.querySelector('[data-review-message]');
+  const alternative=feedback.querySelector('[data-vehicle-only]');
+  const sync=()=>{
+    const vehicle=known.find(item=>String(item.id)===form.elements.known_vehicle_id.value);
+    const conflict=form.elements.review_status.value==='confirmed'&&reviewPlateConflict(form.elements.license_plate.value,vehicle);
+    alternative.hidden=!conflict;
+    message.textContent=conflict
+      ? `The reading differs from the registered plate (${vehicle.license_plate}). Confirm vehicle only to save the match and keep the disputed reading in camera evidence.`
+      : '';
+  };
+  form.elements.license_plate.oninput=sync;
+  form.elements.review_status.onchange=sync;
+  sync();
+  return sync;
+}
+
 function reviewVehicleLabel(row){
   return `Vehicle ${Number(row.vehicle_index)+1} · ${securityVehicleName(row)}`;
 }
@@ -191,8 +226,7 @@ function renderOtherVehicleReviews(form, current){
     card.className='security-other-vehicle';
     card.innerHTML=`<header><b>${esc(reviewVehicleLabel(row))}</b><small data-other-status role="status"></small></header>
       <div class="security-review-grid">
-        <label>Known vehicle<select data-other-known><option value="">No known vehicle</option>${known.map(vehicle=>
-          `<option value="${esc(vehicle.id)}">${esc(securityVehicleName(vehicle))}</option>`).join('')}</select></label>
+        <label>Known vehicle<select data-other-known><option value="">No known vehicle</option>${known.map(reviewVehicleOption).join('')}</select></label>
         <label>Staff / contractor<select data-other-staff><option value="">Not linked</option>${staff.map(person=>
           `<option value="${esc(person.person_entity)}">${esc(person.name)}</option>`).join('')}</select></label>
       </div>
@@ -211,9 +245,12 @@ function renderOtherVehicleReviews(form, current){
     if(staffSelect.selectedIndex<0)staffSelect.selectedIndex=0;
     let savedKnown=knownSelect.value, savedStaff=staffSelect.value;
     save.disabled=true;
+    const saveLabel=save.textContent;
     const update=()=>{
       save.disabled=knownSelect.value===savedKnown&&staffSelect.value===savedStaff;
-      status.textContent=save.disabled?'':'Unsaved assignment';
+      const conflict=reviewPlateConflict(row.license_plate,known.find(item=>String(item.id)===knownSelect.value));
+      save.textContent=conflict&&!save.disabled?'Confirm vehicle only':saveLabel;
+      status.textContent=save.disabled?'':conflict?'Plate differs from registry. Camera evidence is retained.':'Unsaved assignment';
     };
     knownSelect.onchange=()=>{
       const vehicle=known.find(item=>String(item.id)===knownSelect.value);
@@ -238,6 +275,7 @@ function renderOtherVehicleReviews(form, current){
         flagged:vehicle?Boolean(vehicle.flagged):Boolean(row.flagged),
         flag_reason:vehicle?.flag_reason??row.flag_reason??'',
         review_status:'confirmed',
+        confirm_vehicle_only:reviewPlateConflict(row.license_plate,vehicle),
         review_notes:row.review_notes||'',
       };
       save.disabled=knownSelect.disabled=staffSelect.disabled=true;
@@ -251,10 +289,12 @@ function renderOtherVehicleReviews(form, current){
         savedStaff=staffSelect.value;
         Object.assign(row,payload,{
           known_vehicle_id:result.known_vehicle_id,
+          license_plate:result.plate_disputed?'':payload.license_plate,
           staff_name:staff.find(person=>person.person_entity===savedStaff)?.name,
         });
         heading.textContent=reviewVehicleLabel(row);
-        status.textContent='Saved';
+        save.textContent=saveLabel;
+        status.textContent=result.plate_disputed?'Vehicle saved. Plate evidence retained.':'Saved';
         await loadSecurityWorkspace();
       }catch(error){
         status.textContent=error.message;
@@ -274,8 +314,7 @@ async function openSecurityReview(id){
   const staffSelect=form.elements.staff_person_entity,linkedPerson=String(row.staff_person_entity||'');staffSelect.innerHTML='<option value="">Not linked</option>'+((securityWorkspace?.staff)||[]).map(person=>`<option value="${esc(person.person_entity)}">${esc(person.name)}</option>`).join('');staffSelect.value=[...staffSelect.options].some(option=>option.value===linkedPerson)?linkedPerson:'';staffSelect.dispatchEvent(new Event('change',{bubbles:true}));
   const knownSelect=form.elements.known_vehicle_id;
   const known=securityWorkspace?.known_vehicles||[];
-  knownSelect.innerHTML='<option value="">Choose a known vehicle or enter a new tag</option>'+known.map(vehicle=>
-    `<option value="${esc(vehicle.id)}">${esc(vehicle.display_name||securityVehicleName(vehicle))}</option>`).join('');
+  knownSelect.innerHTML='<option value="">Choose a known vehicle or enter a new tag</option>'+known.map(reviewVehicleOption).join('');
   knownSelect.value=known.some(vehicle=>String(vehicle.id)===String(row.known_vehicle_id))?String(row.known_vehicle_id):'';
   const syncKnown=()=>{
     const vehicle=known.find(item=>String(item.id)===knownSelect.value);
@@ -287,11 +326,13 @@ async function openSecurityReview(id){
     staffSelect.value=[...staffSelect.options].some(option=>option.value===vehicle.person_entity)?vehicle.person_entity:'';
     form.elements.subject_category.value=vehicle.subject_category||'unknown';
   };
+  const syncReviewFeedback=setupReviewSaveFeedback(form,known);
   knownSelect.onchange=()=>{
     form.elements.tag_label.value='';
     staffSelect.value='';
     form.elements.subject_category.value='unknown';
     syncKnown();
+    syncReviewFeedback();
   };
   syncKnown();
   renderParkingGateContext(form,row.gate_candidates);
@@ -299,7 +340,7 @@ async function openSecurityReview(id){
   const dialog=$('securityMovementDialog');
   if(!dialog.dataset.evidenceCleanup){dialog.dataset.evidenceCleanup='true';dialog.addEventListener('close',()=>{const image=$('securityMovementEvidence')?.querySelector('img'),url=image?.dataset.objectUrl;if(url)URL.revokeObjectURL(url);if(image){image.removeAttribute('src');delete image.dataset.objectUrl}})}
   $('securityMovementTitle').textContent=row.other_vehicles?.length?reviewVehicleLabel(row):securityVehicleName(row);
-  form.querySelector('button[type="submit"]').textContent=row.other_vehicles?.length
+  form.querySelector('.dialog-actions button[type="submit"]').textContent=row.other_vehicles?.length
     ? `Save vehicle ${Number(row.vehicle_index)+1}` : 'Save review';
   dialog.showModal();
   loadSecurityReviewEvidence(row);
@@ -314,9 +355,38 @@ async function loadSecurityWorkspace(){
 if($('securityDay'))$('securityDay').value=new Date().toLocaleDateString('en-CA',{timeZone:'Europe/Rome'});
 $('securityRefresh')?.addEventListener('click',async event=>{const button=event.currentTarget,status=$('securityActionStatus'),label=button.textContent;button.disabled=true;button.textContent='Refreshing…';if(status)status.textContent='Loading the selected ledger day…';try{const data=await loadSecurityWorkspace();if(!data)throw new Error('Could not refresh the Security ledger');if(status)status.textContent=`Updated · ${data.summary?.vehicles||0} vehicle finding${data.summary?.vehicles===1?'':'s'}`}catch(error){if(status)status.textContent=error.message;toast(error.message)}finally{button.disabled=false;button.textContent=label}});
 $('securityDay')?.addEventListener('change',loadSecurityWorkspace);
+$('securityLedgerFilter')?.addEventListener('change',()=>renderSecurityMovements(securityWorkspace?.movements||[]));
 $('securityScan')?.addEventListener('click',async event=>{const button=event.currentTarget,status=$('securityActionStatus'),label=button.textContent;button.disabled=true;button.textContent='Analyzing…';if(status)status.textContent='Checking recurring presence cameras…';try{const result=await api('api/v1/admin/security/scan',{method:'POST'}),results=result.results||[],duplicates=results.filter(row=>row.duplicate).length,checked=results.length,message=result.movements?`${result.movements} new vehicle finding${result.movements===1?'':'s'} added`:`${checked} camera${checked===1?'':'s'} checked${duplicates?` · ${duplicates} unchanged`:''}`;await loadSecurityWorkspace();if(status)status.textContent=message;toast(message)}catch(error){if(status)status.textContent=error.message;toast(error.message)}finally{button.disabled=false;button.textContent=label}});
 $('securityAddCamera')?.addEventListener('click',()=>{const list=$('securityCameraList'),catalog=JSON.parse(list.dataset.catalog||'[]');if(!catalog.length){toast('No Home Assistant cameras are currently available');return}list.insertAdjacentHTML('beforeend',securityCameraRow({enabled:true,source_role:'supporting',direction_rule:'none'},catalog));bindSecurityCameraRows()});
 $('securityCameraForm')?.addEventListener('submit',async event=>{event.preventDefault();const button=event.submitter,rows=[...$('securityCameraList').querySelectorAll('.security-camera-row')].map(node=>{const get=name=>node.querySelector(`[name="${name}"]`);return{camera_entity_id:get('camera_entity_id').value,display_name:get('display_name').value,source_role:get('source_role').value,direction_rule:get('direction_rule').value,enabled:get('enabled').checked,always_analyze:get('always_analyze').checked}});button.disabled=true;try{await saveSecurityReview('api/v1/admin/security/cameras',{method:'PUT',body:JSON.stringify({cameras:rows})});toast('Security camera pipeline saved');await loadSecurityWorkspace()}catch(error){toast(error.message)}finally{button.disabled=false}});
-$('securityMovementForm')?.addEventListener('submit',async event=>{event.preventDefault();const form=new FormData(event.currentTarget),button=event.submitter,payload={movement_state:form.get('movement_state'),license_plate:form.get('license_plate'),subject_category:form.get('subject_category'),staff_person_entity:form.get('staff_person_entity'),tag_label:form.get('tag_label'),known_vehicle_id:form.get('known_vehicle_id'),flagged:form.get('flagged')==='on',flag_reason:form.get('flag_reason'),review_status:form.get('review_status'),review_notes:form.get('review_notes')};button.disabled=true;try{await saveSecurityReview(`api/v1/admin/security/movements/${encodeURIComponent(form.get('id'))}`,{method:'PATCH',body:JSON.stringify(payload)});if($('securityOtherVehicles')?.hidden!==false)$('securityMovementDialog').close();toast(payload.review_status==='confirmed'?'Observation confirmed; known-car learning updated':'Review saved');await loadSecurityWorkspace()}catch(error){toast(error.message)}finally{button.disabled=false}});
+$('securityMovementForm')?.addEventListener('submit',async event=>{
+  event.preventDefault();
+  const fields=event.currentTarget,form=new FormData(fields),button=event.submitter;
+  const message=fields.querySelector('[data-review-message]');
+  const payload=Object.fromEntries(form);
+  delete payload.id;
+  payload.flagged=form.has('flagged');
+  payload.confirm_vehicle_only=Boolean(button?.hasAttribute('data-vehicle-only'));
+  const buttons=[...fields.querySelectorAll('button[type="submit"]')];
+  buttons.forEach(control=>control.disabled=true);
+  if(message)message.textContent='Saving review…';
+  try{
+    const result=await saveSecurityReview(`api/v1/admin/security/movements/${encodeURIComponent(form.get('id'))}`,{method:'PATCH',body:JSON.stringify(payload)});
+    if(result.plate_disputed){
+      fields.elements.license_plate.value='';
+      fields.querySelector('[data-vehicle-only]').hidden=true;
+    }
+    const text=result.plate_disputed?'Vehicle confirmed. Plate reading kept in camera evidence.':'Review saved';
+    if(message)message.textContent=text;
+    if($('securityOtherVehicles')?.hidden!==false)$('securityMovementDialog').close();
+    toast(text);
+    await loadSecurityWorkspace();
+  }catch(error){
+    if(message){message.textContent=error.message;message.setAttribute('role','alert')}
+    else toast(error.message);
+  }finally{
+    buttons.forEach(control=>control.disabled=false);
+  }
+});
 
 window.loadSecurityWorkspace=loadSecurityWorkspace;

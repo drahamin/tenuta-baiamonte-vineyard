@@ -1331,7 +1331,13 @@
       <div id="securityKpis" class="security-secondary-kpis"></div>
       <div class="security-operations-layout">
         <article class="panel security-review-panel"><div class="chart-heading"><div><p class="eyebrow dark">REVIEW QUEUE</p><h3>Needs a decision</h3></div><span id="securityReviewCount">0 open</span></div><div id="securityReviewList" class="security-movement-list empty">No observations need review.</div></article>
-        <article class="panel security-ledger-panel"><div class="chart-heading"><div><p class="eyebrow dark">DAILY MOVEMENT LEDGER</p><h3>Entries, exits &amp; parking</h3></div><span id="securityLedgerFreshness">Selected day</span></div><div id="securityMovementList" class="security-movement-list empty">No observations for this day.</div></article>
+        <article class="panel security-ledger-panel"><div class="chart-heading"><div><p class="eyebrow dark">DAILY MOVEMENT LEDGER</p><h3>Entries, exits &amp; parking</h3></div><div><label>Show
+          <select id="securityLedgerFilter">
+            <option value="unreviewed">Needs review</option>
+            <option value="confirmed">Confirmed</option>
+            <option value="rejected">Rejected</option>
+            <option value="all">All sightings</option>
+          </select></label><span id="securityLedgerFreshness">Selected day</span></div></div><div id="securityMovementList" class="security-movement-list empty">No observations for this day.</div></article>
       </div>
       <article class="panel security-known-panel"><div class="chart-heading"><div><p class="eyebrow dark">RECOGNIZED PEOPLE</p><h3>Recent identity sightings</h3></div><span>Selected day plus the prior six days</span></div><div id="securityPersonSightings" class="security-movement-list empty">No recognized-person evidence in the recent window.</div></article>
       <article class="panel security-known-panel"><div class="chart-heading"><div><p class="eyebrow dark">KNOWN VEHICLES</p><h3>Confirmed vehicle registry</h3></div><span>Learned only from reviewed evidence</span></div><div id="securityKnownStats" class="metric-grid compact-metrics"></div><div id="securityKnownVehicles" class="security-known-list empty">No confirmed vehicles yet.</div></article>

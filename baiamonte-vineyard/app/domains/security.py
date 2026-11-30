@@ -368,6 +368,10 @@ def _combine_plate_patterns(values: list[Any]) -> str | None:
     return _plate_pattern("".join(resolved))
 
 
+def _review_plate_key(plate: Any) -> str:
+    return re.sub(r"[^A-Z0-9]+", "", str(plate or "").upper())
+
+
 def _known_vehicle_identity_basis(
     plate: str | None,
     person_entity: str | None,
@@ -378,7 +382,7 @@ def _known_vehicle_identity_basis(
 ) -> str | None:
     """Return a stable identity only when the evidence distinguishes a vehicle."""
     if plate:
-        return f"plate:{plate}"
+        return f"plate:{_review_plate_key(plate)}"
     appearance = [
         str(value or "").casefold().strip()
         for value in (vehicle_color, vehicle_make, vehicle_model, vehicle_type)
@@ -1414,13 +1418,41 @@ def get_vehicle_movement(movement_id: str) -> dict[str, Any]:
     return row
 
 
+def _review_registered_vehicle(
+    known: list[dict[str, Any]], row: dict[str, Any], requested: str | None,
+    person_entity: str | None, plate: str | None,
+) -> dict[str, Any] | None:
+    selected = next((vehicle for vehicle in known if str(vehicle["id"]) == requested), None)
+    if requested and not selected:
+        raise HTTPException(422, "Choose an active known vehicle")
+    key = _review_plate_key(plate)
+    plate_matches = [vehicle for vehicle in known if key and key == _review_plate_key(vehicle.get("license_plate"))]
+    if selected:
+        if plate_matches and all(vehicle["id"] != selected["id"] for vehicle in plate_matches):
+            raise HTTPException(422, "This plate already belongs to another known vehicle. Select that vehicle or correct the plate.")
+        return selected
+    if len(plate_matches) == 1:
+        return plate_matches[0]
+    if len(plate_matches) > 1:
+        raise HTTPException(422, "This plate matches multiple known vehicles. Select the verified record.")
+    signature = _appearance_signature(row.get("vehicle_make"), row.get("vehicle_model"), row.get("vehicle_color"))
+    if not signature or not person_entity:
+        return None
+    appearance_matches = [vehicle for vehicle in known if vehicle.get("person_entity") == person_entity
+                          and signature == _appearance_signature(vehicle.get("vehicle_make"), vehicle.get("vehicle_model"), vehicle.get("vehicle_color"))]
+    if not appearance_matches:
+        return None
+    plated = [vehicle for vehicle in appearance_matches if vehicle.get("license_plate")]
+    if plated and plate:
+        raise HTTPException(422, "A vehicle with this staff member, make, model and color already exists. Select the known vehicle to review the plate difference.")
+    candidates = plated or appearance_matches
+    if len(candidates) != 1:
+        raise HTTPException(422, "More than one known vehicle matches this sighting. Select the verified record.")
+    return candidates[0]
+
+
 @router.patch("/movements/{movement_id}", dependencies=[Depends(authorize_admin)])
 def update_vehicle_movement(movement_id: str, payload: dict[str, Any], request: Request) -> dict[str, Any]:
-    current = fetch_one(
-        "SELECT * FROM estate_vehicle_movements WHERE estate_id=%s AND id=%s", (estate_id(), movement_id),
-    )
-    if not current:
-        raise HTTPException(404, "Vehicle movement not found")
     review_status = str(payload.get("review_status") or "unreviewed")
     if review_status not in {"unreviewed", "confirmed", "rejected"}:
         raise HTTPException(422, "Invalid review status")
@@ -1431,34 +1463,59 @@ def update_vehicle_movement(movement_id: str, payload: dict[str, Any], request: 
     person_entity = str(payload.get("staff_person_entity") or "").strip()[:255] or None
     plate = _plate(payload.get("license_plate"))
     tag_label = str(payload.get("tag_label") or "")[:180] or None
-    known_vehicle_id = current.get("known_vehicle_id")
-    if "known_vehicle_id" in payload:
-        known_vehicle_id = str(payload.get("known_vehicle_id") or "").strip() or None
-    selected = None
-    if known_vehicle_id:
-        selected = next((row for row in _known_vehicle_candidates() if str(row["id"]) == str(known_vehicle_id)), None)
-        if not selected:
-            raise HTTPException(422, "Choose an active known vehicle")
-        registered_plate = _plate(selected.get("license_plate"))
-        if review_status == "confirmed" and registered_plate and plate and _plate_pattern(registered_plate) != _plate_pattern(plate):
-            raise HTTPException(422, "The sighting plate conflicts with the selected known vehicle")
-        if review_status == "confirmed" and selected.get("person_entity") and person_entity and person_entity != selected["person_entity"]:
-            raise HTTPException(422, "The selected known vehicle is linked to a different person")
-        if review_status == "confirmed":
-            person_entity = selected.get("person_entity") or person_entity
-            tag_label = selected.get("display_name") or tag_label
-            category = str(selected.get("subject_category") or category)
-        elif current.get("review_status") == "unreviewed" and not current.get("staff_person_entity"):
-            person_entity = None
-    staff = {row["person_entity"]: row for row in _staff_candidates()}.get(person_entity or "")
+    staff_candidates = {row["person_entity"]: row for row in _staff_candidates()}
+    review_actor = request_username(request)
+    estate = estate_id()
+    plate_disputed = False
     with transaction() as (_, cursor):
+        # Serialize review-time registry matching and record creation for this estate.
+        cursor.execute("SELECT id FROM estates WHERE id=%s FOR UPDATE", (estate,))
+        cursor.fetchone()
+        cursor.execute("SELECT * FROM estate_vehicle_movements WHERE estate_id=%s AND id=%s FOR UPDATE", (estate, movement_id))
+        current = cursor.fetchone()
+        if not current:
+            raise HTTPException(404, "Vehicle movement not found")
+        known_vehicle_id = current.get("known_vehicle_id")
+        if "known_vehicle_id" in payload:
+            known_vehicle_id = str(payload.get("known_vehicle_id") or "").strip() or None
         cursor.execute(
-            "UPDATE estate_vehicle_movements SET movement_state=%s,license_plate=%s,staff_person_entity=%s,staff_name=%s,subject_category=%s,"
+            "SELECT id,display_name,license_plate,person_entity,person_name,subject_category,vehicle_make,vehicle_model,vehicle_color "
+            "FROM estate_known_vehicles WHERE estate_id=%s AND active=1",
+            (estate,),
+        )
+        known = cursor.fetchall()
+        selected = _review_registered_vehicle(
+            known, current, known_vehicle_id, person_entity,
+            plate if review_status == "confirmed" and payload.get("confirm_vehicle_only") is not True else None,
+        ) if known_vehicle_id or review_status == "confirmed" else None
+        if payload.get("confirm_vehicle_only") is True and (not selected or not known_vehicle_id):
+            raise HTTPException(422, "Select a known vehicle before confirming the vehicle only.")
+        if selected:
+            known_vehicle_id = str(selected["id"])
+            registered_plate = _review_plate_key(selected.get("license_plate"))
+            if review_status == "confirmed":
+                if registered_plate and plate and registered_plate != _review_plate_key(plate):
+                    if payload.get("confirm_vehicle_only") is not True:
+                        raise HTTPException(422, "The sighting plate differs from the registered plate. Correct the reading or confirm the vehicle only.")
+                    plate_disputed = True
+                    plate = None
+                if selected.get("person_entity") and person_entity and person_entity != selected["person_entity"]:
+                    raise HTTPException(422, "The selected known vehicle is linked to a different person")
+                person_entity = selected.get("person_entity") or person_entity
+                tag_label = selected.get("display_name") or tag_label
+                category = str(selected.get("subject_category") or category)
+            elif current.get("review_status") == "unreviewed" and not current.get("staff_person_entity"):
+                person_entity = None
+        staff = staff_candidates.get(person_entity or "")
+        cursor.execute(
+            "UPDATE estate_vehicle_movements SET movement_state=%s,license_plate=%s,"
+            "plate_confidence_pct=CASE WHEN %s THEN 0 ELSE plate_confidence_pct END,"
+            "staff_person_entity=%s,staff_name=%s,subject_category=%s,"
             "tag_label=%s,flagged=%s,flag_reason=%s,review_status=%s,reviewed_by=%s,reviewed_at=NOW(6),review_notes=%s,known_vehicle_id=%s WHERE estate_id=%s AND id=%s",
-            (movement, plate, person_entity, str((staff or {}).get("name") or (selected or {}).get("person_name") or "")[:180] or None, category,
+            (movement, plate, plate_disputed, person_entity, str((staff or {}).get("name") or (selected or {}).get("person_name") or "")[:180] or None, category,
              tag_label, bool(payload.get("flagged")),
-             str(payload.get("flag_reason") or "")[:500] or None, review_status, request_username(request),
-             str(payload.get("review_notes") or "")[:1000] or None, known_vehicle_id, estate_id(), movement_id),
+             str(payload.get("flag_reason") or "")[:500] or None, review_status, review_actor,
+             str(payload.get("review_notes") or "")[:1000] or None, known_vehicle_id, estate, movement_id),
         )
         if review_status == "confirmed":
             identity_basis = _known_vehicle_identity_basis(
@@ -1504,10 +1561,10 @@ def update_vehicle_movement(movement_id: str, payload: dict[str, Any], request: 
                 if saved_known:
                     known_vehicle_id = str(saved_known["id"])
                     cursor.execute("UPDATE estate_vehicle_movements SET known_vehicle_id=%s WHERE estate_id=%s AND id=%s", (known_vehicle_id, estate_id(), movement_id))
-        audit(cursor, "review", "estate_vehicle_movement", movement_id, {"status": review_status, "category": category, "flagged": bool(payload.get("flagged"))}, request_username(request))
+        audit(cursor, "review", "estate_vehicle_movement", movement_id, {"status": review_status, "category": category, "flagged": bool(payload.get("flagged")), "plate_disputed": plate_disputed}, review_actor)
     if current.get("evidence_id"):
         extend_evidence_review(str(current["evidence_id"]), review_status)
-    return {"saved": True, "id": movement_id, "known_vehicle_id": known_vehicle_id}
+    return {"saved": True, "id": movement_id, "known_vehicle_id": known_vehicle_id, "plate_disputed": plate_disputed}
 
 
 @router.delete("/known-vehicles/{vehicle_id}", dependencies=[Depends(authorize_admin)])
