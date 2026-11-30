@@ -25,7 +25,7 @@ function renderSecurityWorkspace(data){
   if($('securityLedgerFreshness'))$('securityLedgerFreshness').textContent=`Updated ${new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}`;
   $('securityPrimaryKpis').innerHTML=[
     securityMetric('Needs review',summary.needs_review||0,summary.needs_review?'admin decisions waiting':'queue clear'),
-    securityMetric('Entries / exits',`${summary.entries||0} / ${summary.exits||0}`,'selected day'),
+    securityMetric('Gate entries / exits',`${summary.gate_entries||0} / ${summary.gate_exits||0}`,`${summary.gate_confirmed||0} confirmed gate sightings`),
     securityMetric('Vehicles observed',summary.vehicles||0,'all camera findings'),
     securityMetric('Flagged',summary.flagged||0,summary.flagged?'check today':'none today')
   ].join('');
@@ -110,6 +110,54 @@ async function loadSecurityReviewEvidence(row){
   try{const response=await fetch(`api/v1/admin/vehicle-learning/evidence/${encodeURIComponent(row.evidence_id)}`,{cache:'no-store',credentials:'same-origin'});if(!response.ok){const body=await response.json().catch(()=>({}));throw new Error(body.detail||`Retained frame unavailable (${response.status})`)}const blob=await response.blob(),url=URL.createObjectURL(blob);image.src=url;image.dataset.objectUrl=url;image.hidden=false;status.hidden=true}catch(error){status.textContent=error.message||'Retained frame unavailable'}
 }
 
+function renderParkingGateContext(form, candidates){
+  let section=form.querySelector('#securityParkingGateContext');
+  if(!section){
+    section=document.createElement('section');
+    section.id='securityParkingGateContext';
+    section.className='security-partial-plate';
+    form.querySelector('.security-review-grid').before(section);
+  }
+  section.hidden=!Array.isArray(candidates);
+  section.replaceChildren();
+  if(section.hidden)return;
+
+  const heading=document.createElement('b');
+  heading.textContent='Gate context for this parking sighting';
+  section.append(heading);
+  const note=document.createElement('small');
+  note.textContent=candidates.length
+    ? 'Compare these confirmed arrivals with the parking image before linking a vehicle.'
+    : 'No recent plate-matched arrival available for comparison.';
+  section.append(note);
+  for(const candidate of candidates){
+    const item=document.createElement('div');
+    item.className='security-movement-actions';
+    const label=document.createElement('span');
+    label.textContent=`${candidate.name} · ${candidate.camera_name} · entered ${timeLabel(candidate.observed_at)}`;
+    const view=document.createElement('button');
+    view.type='button';
+    view.className='secondary';
+    view.textContent='View gate frame';
+    view.onclick=()=>viewRetainedCameraEvidence(candidate.evidence_id,view);
+    item.append(label,view);
+    const select=form.elements.known_vehicle_id;
+    if([...select.options].some(option=>option.value===String(candidate.known_vehicle_id))){
+      const choose=document.createElement('button');
+      choose.type='button';
+      choose.className='secondary';
+      choose.textContent='Select vehicle';
+      choose.onclick=()=>{
+        select.value=String(candidate.known_vehicle_id);
+        select.dispatchEvent(new Event('change',{bubbles:true}));
+        select.focus();
+      };
+      item.append(choose);
+    }
+    section.append(item);
+  }
+}
+
 async function openSecurityReview(id){
   let row;
   try{row=await api(`api/v1/admin/security/movements/${encodeURIComponent(id)}?_live=${Date.now()}`,{cache:'no-store',headers:{'Cache-Control':'no-cache'}})}catch(error){toast(error.message||'That vehicle observation could not be loaded');return}
@@ -137,6 +185,7 @@ async function openSecurityReview(id){
     syncKnown();
   };
   syncKnown();
+  renderParkingGateContext(form,row.gate_candidates);
   const dialog=$('securityMovementDialog');
   if(!dialog.dataset.evidenceCleanup){dialog.dataset.evidenceCleanup='true';dialog.addEventListener('close',()=>{const image=$('securityMovementEvidence')?.querySelector('img'),url=image?.dataset.objectUrl;if(url)URL.revokeObjectURL(url);if(image){image.removeAttribute('src');delete image.dataset.objectUrl}})}
   $('securityMovementTitle').textContent=securityVehicleName(row);dialog.showModal();loadSecurityReviewEvidence(row);

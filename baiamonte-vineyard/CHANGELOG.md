@@ -1,3 +1,8 @@
+## 1.11.151
+
+- Show gate entry and exit sightings separately in Admin Security.
+- Bring confirmed, plate-matched gate arrivals into parking reviews with their retained evidence.
+
 ## 1.11.150
 
 - Inspect parking vehicles individually and retain each car crop for review.

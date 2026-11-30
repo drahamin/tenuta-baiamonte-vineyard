@@ -30,7 +30,8 @@ from .worker_vehicle_presence import _camera_zone, _tracked_profiles
 
 ROME = ZoneInfo("Europe/Rome")
 router = APIRouter(prefix="/api/v1/admin/security", tags=["estate security"])
-SOURCE_ROLES = {"entry_exit", "parking", "doorbell", "perimeter", "supporting"}
+GATE_ROLES = {"entry_exit", "doorbell"}
+SOURCE_ROLES = GATE_ROLES | {"parking", "perimeter", "supporting"}
 DIRECTION_RULES = {"none", "front_right_entry", "front_left_entry", "toward_entry", "away_entry"}
 MOVEMENTS = {"entry", "exit", "parked", "passing", "unknown"}
 SUBJECT_CATEGORIES = {"staff", "contractor", "visitor", "delivery", "service", "unknown", "other"}
@@ -684,7 +685,7 @@ def _save_analysis(
     # for characters visible in this sighting. Keep the two-crop work bound.
     rows = _enrich_plate_reads(
         image, rows, str(source.get("display_name") or canonical_camera_name(camera)),
-        verify_plate=source.get("source_role") in {"doorbell", "entry_exit"},
+        verify_plate=source.get("source_role") in GATE_ROLES,
         tight_only=parking and len(rows) > 1,
     )
     plate_occurrences: dict[str, int] = {}
@@ -1042,6 +1043,70 @@ def _recent_recognized_sightings(selected_day: date) -> list[dict[str, Any]]:
     return sorted(sightings, key=lambda row: row.get("observed_at") or datetime.min.replace(tzinfo=ROME), reverse=True)
 
 
+def _gate_sighting_counts(movements: list[dict[str, Any]], sources: list[dict[str, Any]]) -> dict[str, int]:
+    gates = {source["camera_entity_id"] for source in sources if source.get("source_role") in GATE_ROLES}
+    sightings = [
+        row for row in movements
+        if row.get("camera_entity_id") in gates and row.get("movement_state") in {"entry", "exit"}
+        and row.get("review_status") != "rejected"
+    ]
+    return {
+        "gate_entries": sum(row["movement_state"] == "entry" for row in sightings),
+        "gate_exits": sum(row["movement_state"] == "exit" for row in sightings),
+        "gate_confirmed": sum(row.get("review_status") == "confirmed" for row in sightings),
+    }
+
+
+def _parking_gate_candidates(sightings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """List compatible gate arrivals for review only, ordered by latest entry."""
+    latest = {}
+    for sighting in sightings:
+        plate = _plate_pattern(_plate(sighting.get("license_plate")))
+        registered = _plate_pattern(_plate(sighting.get("registered_plate")))
+        if plate and plate == registered:
+            latest.setdefault(sighting["known_vehicle_id"], sighting)
+
+    candidates = []
+    for sighting in latest.values():
+        if (sighting["movement_state"] != "entry" or sighting["review_status"] != "confirmed"
+                or not sighting.get("evidence_id")):
+            continue
+        reviewer = sighting.get("reviewed_by")
+        if not reviewer or (
+            reviewer == "automatic_known_vehicle" and float(sighting.get("plate_confidence_pct") or 0) < 85
+        ):
+            continue
+        candidates.append({
+            "known_vehicle_id": sighting["known_vehicle_id"],
+            "name": sighting["display_name"],
+            "camera_name": sighting["camera_name"],
+            "observed_at": sighting["observed_at"].replace(tzinfo=timezone.utc).astimezone(ROME),
+            "evidence_id": sighting["evidence_id"],
+        })
+    return candidates[:6]
+
+
+def _parking_gate_context(camera_entity_id: str, observed_at: datetime) -> list[dict[str, Any]] | None:
+    sources = security_camera_sources()
+    if not any(source["camera_entity_id"] == camera_entity_id and source.get("source_role") == "parking" for source in sources):
+        return None
+    sightings = fetch_all(
+        "SELECT m.known_vehicle_id,m.camera_name,m.observed_at,m.movement_state,m.license_plate,m.plate_confidence_pct,"
+        "m.review_status,m.reviewed_by,e.id evidence_id,k.display_name,k.license_plate registered_plate "
+        "FROM estate_vehicle_movements m "
+        "JOIN estate_security_cameras c ON c.estate_id=m.estate_id AND c.camera_entity_id=m.camera_entity_id "
+        "JOIN estate_known_vehicles k ON k.estate_id=m.estate_id AND k.id=m.known_vehicle_id AND k.active=1 "
+        "LEFT JOIN worker_camera_evidence e ON e.estate_id=m.estate_id AND e.id=m.evidence_id "
+        "AND (e.legal_hold=1 OR e.retention_until>UTC_TIMESTAMP()) "
+        "WHERE m.estate_id=%s AND m.observed_at BETWEEN %s AND %s AND m.review_status<>'rejected' "
+        "AND c.source_role IN ('entry_exit','doorbell') AND c.direction_rule<>'none' "
+        "AND m.movement_state IN ('entry','exit') AND m.license_plate IS NOT NULL AND k.license_plate IS NOT NULL "
+        "ORDER BY m.observed_at DESC,(m.movement_state='exit') DESC,m.id LIMIT 150",
+        (estate_id(), observed_at - timedelta(hours=12), observed_at),
+    )
+    return _parking_gate_candidates(sightings)
+
+
 @router.get("/dashboard", dependencies=[Depends(authorize_admin)])
 def security_dashboard(response: Response, day: date | None = None) -> dict[str, Any]:
     response.headers["Cache-Control"] = "private, no-store, max-age=0"
@@ -1102,6 +1167,7 @@ def security_dashboard(response: Response, day: date | None = None) -> dict[str,
         "day": selected_day.isoformat(),
         "summary": {
             "entries": entries, "exits": exits, "vehicles": len(rows),
+            **_gate_sighting_counts(rows, cameras),
             "known_staff": sum(bool(row.get("staff_person_entity")) for row in rows),
             "plates": sum(bool(row.get("license_plate")) for row in rows),
             "flagged": sum(bool(row.get("flagged")) for row in rows),
@@ -1220,6 +1286,9 @@ def get_vehicle_movement(movement_id: str) -> dict[str, Any]:
     observed = row.get("observed_at")
     if isinstance(observed, datetime):
         row["observed_at"] = observed.replace(tzinfo=timezone.utc).astimezone(ROME)
+        gate_context = _parking_gate_context(str(row["camera_entity_id"]), observed)
+        if gate_context is not None:
+            row["gate_candidates"] = gate_context
     return row
 
 

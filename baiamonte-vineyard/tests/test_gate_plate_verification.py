@@ -78,3 +78,44 @@ def test_multi_car_parking_does_not_search_adjacent_body_for_plate(monkeypatch):
     monkeypatch.setattr(security, "_vehicle_plate_search_crop", unsafe_search)
     rows = [{"vehicle_box": [0, 0, 400, 400]}, {"vehicle_box": [500, 500, 900, 900]}]
     assert security._enrich_plate_reads(b"source", rows, "Main Parking", tight_only=True) == rows
+
+
+def test_parking_review_keeps_two_arrivals_and_excludes_departed_or_uncertain_cars():
+    from datetime import datetime, timedelta
+
+    parking_at = datetime(2026, 11, 30, 9, 0)
+
+    def gate(vehicle, minutes_before, movement="entry", status="confirmed", confidence=95, exact=True):
+        plate = f"AA{vehicle:03}BB"
+        return {
+            "known_vehicle_id": str(vehicle), "display_name": f"Car {vehicle}", "camera_name": "Front Gate",
+            "observed_at": parking_at - timedelta(minutes=minutes_before), "movement_state": movement,
+            "review_status": status, "reviewed_by": "automatic_known_vehicle",
+            "license_plate": plate if exact else "AA900BB", "registered_plate": plate,
+            "plate_confidence_pct": confidence, "evidence_id": f"gate-frame-{vehicle}",
+        }
+
+    sightings = [
+        gate(3, 1, movement="exit"), gate(1, 2), gate(4, 3, confidence=75), gate(2, 4),
+        gate(3, 5), gate(5, 6, exact=False), gate(6, 7, status="unreviewed"),
+    ]
+    candidates = security._parking_gate_candidates(sightings)
+    assert [row["known_vehicle_id"] for row in candidates] == ["1", "2"]
+    assert [row["evidence_id"] for row in candidates] == ["gate-frame-1", "gate-frame-2"]
+    assert all("license_plate" not in row for row in candidates)
+
+
+def test_gate_counts_exclude_parking_movements_and_rejections():
+    sources = [{"camera_entity_id": "gate", "source_role": "doorbell"},
+               {"camera_entity_id": "parking", "source_role": "parking"}]
+
+    def movement(camera, direction, status):
+        return {"camera_entity_id": camera, "movement_state": direction, "review_status": status}
+
+    sightings = [
+        movement("gate", "entry", "confirmed"), movement("gate", "exit", "unreviewed"),
+        movement("gate", "exit", "rejected"), movement("parking", "entry", "confirmed"),
+    ]
+    assert security._gate_sighting_counts(sightings, sources) == {
+        "gate_entries": 1, "gate_exits": 1, "gate_confirmed": 1,
+    }
