@@ -54,3 +54,26 @@ def test_native_event_sightings_deduplicate_by_event_and_name_without_fake_confi
     assert rows[0][6] == datetime(2026, 11, 30, 9)
     assert rows[0][7:9] == ("eufy_familiar_person", 0)
     assert '"provider_confidence_available": false' in rows[0][-1]
+
+
+def test_identity_and_stored_frames_share_one_query_without_an_image_request(monkeypatch):
+    source = {"camera_entity_id": "camera.garage", "source_role": "supporting", "always_analyze": False}
+    events = [{"event_id": "one"}]
+    reads = []
+    def index(**_kwargs):
+        reads.append(True)
+        return events
+    monkeypatch.setattr(security, "security_camera_sources", lambda **_: [source])
+    monkeypatch.setattr(security, "home_assistant_token", lambda: "token")
+    monkeypatch.setattr(intelligence, "_eufy_evidence_events", index)
+    def identities(sources, **kwargs):
+        assert kwargs["events"] is events
+        return 1
+    def frames(_token, sources, **kwargs):
+        assert kwargs["events"] is events
+        return []
+    monkeypatch.setattr(security, "_import_eufy_named_sightings", identities)
+    monkeypatch.setattr(security, "_unseen_stored_security_frames", frames)
+    outcome = security.refresh_estate_vehicle_security()
+    assert outcome["updated"] and outcome["homebase"]["named_people_saved"] == 1
+    assert len(reads) == 1

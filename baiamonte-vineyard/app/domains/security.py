@@ -109,12 +109,13 @@ def _stored_event_source(event: dict[str, Any], sources: list[dict[str, Any]]) -
     return matches[0][1]
 
 
-def _import_eufy_named_sightings(sources: list[dict[str, Any]]) -> int:
+def _import_eufy_named_sightings(sources: list[dict[str, Any]], *, events: list[dict[str, Any]] | None = None) -> int:
     """Import authenticated named-event metadata independently of image retrieval."""
     from ..intelligence import _eufy_evidence_events, _eufy_event_name
     from .worker_vehicle_presence import _record_eufy_people
 
-    events = _eufy_evidence_events()
+    if events is None:
+        events = _eufy_evidence_events()
     if not any((event.get("ai") or {}).get("recognized_people") or event.get("recognized_people")
                for event in events if isinstance(event.get("ai"), (dict, type(None)))):
         return 0
@@ -166,12 +167,14 @@ def _import_eufy_named_sightings(sources: list[dict[str, Any]]) -> int:
 
 def _unseen_stored_security_frames(
     token: str, sources: list[dict[str, Any]], *, limit: int = 4, diagnostics: dict[str, Any] | None = None,
+    events: list[dict[str, Any]] | None = None,
 ) -> list[tuple[dict[str, Any], bytes, str, dict[str, Any]]]:
     """Load recent saved Eufy frames that the periodic sensor poll could miss."""
     from ..intelligence import _eufy_evidence_events
 
     try:
-        events = _eufy_evidence_events(diagnostics=diagnostics)
+        if events is None:
+            events = _eufy_evidence_events(diagnostics=diagnostics)
     except Exception as error:
         if diagnostics is not None:
             diagnostics["index_error"] = type(error).__name__
@@ -992,13 +995,6 @@ def refresh_estate_vehicle_security(
     from ..intelligence import _best_eufy_recognition_image, _home_assistant_image
 
     homebase = {}
-    try:
-        named_people_saved = _import_eufy_named_sightings(sources)
-        homebase["named_people_saved"] = named_people_saved
-    except Exception as error:
-        # Identity metadata must remain optional when the bridge is starting.
-        named_people_saved = 0
-        homebase["identity_import_error"] = type(error).__name__
     results = []
     gate_covered = False
     def trigger_priority(trigger):
@@ -1018,9 +1014,23 @@ def refresh_estate_vehicle_security(
         except Exception as error:
             results.append({"updated": False, "camera": source["camera_entity_id"], "reason": f"Event image unavailable: {type(error).__name__}"})
 
+    # A single shared index read supplies identity and retained-frame selection.
+    # Handle current trigger images first; a slow Pro query cannot delay those.
+    from ..intelligence import _eufy_evidence_events
+    try:
+        stored_events = _eufy_evidence_events(diagnostics=homebase)
+    except Exception as error:
+        stored_events = []
+        homebase["index_error"] = type(error).__name__
+    try:
+        named_people_saved = _import_eufy_named_sightings(sources, events=stored_events)
+        homebase["named_people_saved"] = named_people_saved
+    except Exception as error:
+        named_people_saved = 0
+        homebase["identity_import_error"] = type(error).__name__
     archive_sources = [source for source in sources if source["source_role"] in GATE_ROLES] if triggers else sources
     if archive_sources and not gate_covered:
-        stored_frames = _unseen_stored_security_frames(token, archive_sources, limit=4, diagnostics=homebase)
+        stored_frames = _unseen_stored_security_frames(token, archive_sources, limit=4, diagnostics=homebase, events=stored_events)
         for source, image, content_type, trigger in stored_frames:
             try:
                 result = _save_analysis(source, image, content_type, trigger)
