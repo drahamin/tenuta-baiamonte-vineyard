@@ -1,3 +1,9 @@
+## 1.11.153
+
+- Import named people from authenticated Eufy event metadata into Admin Security, independently of frame downloads and external image analysis.
+- Require an exact, unambiguous current-camera match and a dated recording. Deduplicate by event and person, preserve the provider time, and leave identity unlinked when a HA profile cannot be matched uniquely.
+- Keep provider recognition separate from manual review and avoid inventing recognition confidence.
+
 ## 1.11.152
 
 - Rotate enabled access cameras by Security scan attempt and prioritize retained gate evidence.
