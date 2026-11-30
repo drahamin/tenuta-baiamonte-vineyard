@@ -45,11 +45,17 @@ function renderSecurityWorkspace(data){
   renderSecurityCameras(data.cameras||[],data.camera_catalog||[]);
 }
 
+function securityConfidenceLabel(value){
+  if(value===null||value===undefined||value==='')return 'Confidence unavailable';
+  const confidence=Number(value);
+  return Number.isFinite(confidence)?`${Math.round(confidence)}% confidence`:'Confidence unavailable';
+}
+
 function renderSecurityPersonSightings(rows,selectedDay){
   const list=$('securityPersonSightings');if(!list)return;
   if(!rows.length){list.className='security-movement-list empty';list.textContent='No recognized-person evidence in the recent seven-day window.';return}
   list.className='security-movement-list';
-  list.innerHTML=rows.map(row=>{const localDay=String(row.observed_at||'').slice(0,10),dayLabel=localDay===selectedDay?'Selected day':localDay||'Recent';return `<article class="security-movement"><div class="security-movement-icon">●</div><div><header><b>${esc(row.name||'Recognized person')}</b><span>${esc(dayLabel)}</span></header><p>${esc(row.camera_name||row.camera_entity_id||'Camera')} · ${esc(row.observation_zone||'estate')} · ${row.observed_at?esc(timeLabel(row.observed_at)):'—'}</p><small>${esc(row.source_label||'Identity evidence')} · ${Math.round(Number(row.confidence_pct||0))}% confidence · ${esc(row.review_status||'unreviewed')}</small></div>${row.movement_id?`<div class="security-movement-actions"><button type="button" data-security-review="${esc(row.movement_id)}">Review vehicle match</button></div>`:''}</article>`}).join('');
+  list.innerHTML=rows.map(row=>{const localDay=String(row.observed_at||'').slice(0,10),dayLabel=localDay===selectedDay?'Selected day':localDay||'Recent';return `<article class="security-movement"><div class="security-movement-icon">●</div><div><header><b>${esc(row.name||'Recognized person')}</b><span>${esc(dayLabel)}</span></header><p>${esc(row.camera_name||row.camera_entity_id||'Camera')} · ${esc(row.observation_zone||'estate')} · ${row.observed_at?esc(timeLabel(row.observed_at)):'—'}</p><small>${esc(row.source_label||'Identity evidence')} · ${esc(securityConfidenceLabel(row.confidence_pct))} · ${esc(row.review_status||'unreviewed')}</small></div>${row.movement_id?`<div class="security-movement-actions"><button type="button" data-security-review="${esc(row.movement_id)}">Review vehicle match</button></div>`:''}</article>`}).join('');
   bindSecurityMovements(list);
 }
 

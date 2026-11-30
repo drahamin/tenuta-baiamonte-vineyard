@@ -1,3 +1,8 @@
+## 1.11.154
+
+- Import native Eufy named-event metadata even when no vehicle-analysis cameras are configured.
+- Display absent provider confidence as unavailable; preserve real numeric confidence values.
+
 ## 1.11.153
 
 - Import named people from authenticated Eufy event metadata into Admin Security, independently of frame downloads and external image analysis.

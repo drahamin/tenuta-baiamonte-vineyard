@@ -982,8 +982,6 @@ def refresh_estate_vehicle_security(
     all_recurring: bool = False,
 ) -> dict[str, Any]:
     sources = security_camera_sources(enabled_only=True)
-    if not sources:
-        return {"configured": False, "updated": False, "reason": "Add at least one security camera"}
     by_entity = {str(row["camera_entity_id"]): row for row in sources}
     triggers = [
         row for row in (event_triggers or [])
@@ -1028,6 +1026,9 @@ def refresh_estate_vehicle_security(
     except Exception as error:
         named_people_saved = 0
         homebase["identity_import_error"] = type(error).__name__
+    if not sources:
+        return {"configured": False, "updated": bool(named_people_saved), "homebase": homebase,
+                "reason": "Add a security camera to enable vehicle analysis"}
     archive_sources = [source for source in sources if source["source_role"] in GATE_ROLES] if triggers else sources
     if archive_sources and not gate_covered:
         stored_frames = _unseen_stored_security_frames(token, archive_sources, limit=4, diagnostics=homebase, events=stored_events)
