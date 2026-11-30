@@ -77,3 +77,36 @@ def test_identity_and_stored_frames_share_one_query_without_an_image_request(mon
     outcome = security.refresh_estate_vehicle_security()
     assert outcome["updated"] and outcome["homebase"]["named_people_saved"] == 1
     assert len(reads) == 1
+
+
+def test_native_metadata_import_does_not_require_vehicle_camera_configuration(monkeypatch):
+    seen = []
+    monkeypatch.setattr(security, "security_camera_sources", lambda **_: [])
+    monkeypatch.setattr(security, "home_assistant_token", lambda: "token")
+    monkeypatch.setattr(intelligence, "_eufy_evidence_events", lambda **_: [])
+    monkeypatch.setattr(security, "_import_eufy_named_sightings", lambda *_, **__: seen.append(True) or 2)
+    outcome = security.refresh_estate_vehicle_security()
+    assert seen and outcome["updated"]
+    assert outcome["homebase"]["named_people_saved"] == 2
+    assert not outcome["configured"]
+
+
+def test_sighting_markup_distinguishes_missing_confidence_from_a_real_zero():
+    import subprocess
+    script = r'''
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const source=fs.readFileSync('app/static/assets/security.js','utf8');
+const snippet=source.slice(source.indexOf('function securityConfidenceLabel'),source.indexOf('function securityMovementMarkup'));
+const list={};const ctx={$:()=>list,esc:String,bindSecurityMovements:()=>{}};
+vm.runInNewContext(snippet,ctx);
+for(const value of [null,undefined,'']){
+ ctx.renderSecurityPersonSightings([{name:'Alice',confidence_pct:value}],'today');
+ assert(list.innerHTML.includes('Confidence unavailable'));
+ assert(!list.innerHTML.includes('0% confidence'));
+}
+for(const value of [0,82]){
+ ctx.renderSecurityPersonSightings([{name:'Alice',confidence_pct:value}],'today');
+ assert(list.innerHTML.includes(`${value}% confidence`));
+}
+'''
+    subprocess.run(["node", "-e", script], check=True)
