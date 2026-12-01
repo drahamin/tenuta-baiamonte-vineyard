@@ -78,7 +78,7 @@ def test_eufy_only_counts_linked_sightings_and_combines_overlapping_sources():
         {"camera_entity_id": "camera.kitchen", "camera_name": "Kitchen", "detected_at": event_time,
          "metadata": '{"person_name":"Stranger12","person_name_at":"2026-12-01T12:52:44Z"}'},
     ]
-    edge = _named_eufy_sightings(NOW, {}, roster, events)
+    edge = _named_eufy_sightings(NOW, [], roster, events)
     assert len(edge) == 1
     same_event = {**edge[0], "observed_at": event_time + timedelta(seconds=20), "source_kind": "eufy_familiar_person"}
     another = {**edge[0], "observed_at": event_time + timedelta(minutes=4)}
@@ -95,3 +95,36 @@ def test_tv_presence_accepts_the_existing_private_vpn_relay_only(monkeypatch):
     assert client.get("/api/estate-presence", headers={"CF-Connecting-IP": "198.51.100.10"}).status_code == 404
     other = TestClient(display_server.display_app, base_url="http://ha.dashboard.baiamonte:8101", client=("100.96.1.51", 3030))
     assert other.get("/api/estate-presence").status_code == 404
+
+def test_garage_and_bbq_use_named_and_anonymous_person_events():
+    from app.domains.display_presence import _garage_bbq_activity, _named_eufy_sightings
+
+    event_time = NOW - timedelta(minutes=4)
+    cameras = [
+        {"entity_id": "camera.garage", "name": "Garage", "person_name": "Vincenzo",
+         "person_name_at": event_time, "detections": {"recognized person": {"active": True, "last_changed": event_time}}},
+        {"entity_id": "camera.bbq_grill_2", "name": "BBQ Grill", "detections": {"person": {"active": True, "last_changed": event_time}}},
+        {"entity_id": "camera.solar_wall_light_cam", "name": "BBQ Front", "detections": {"motion": {"active": True, "last_changed": event_time}}},
+    ]
+    roster = [{"person_entity": "person.vincenzo", "name": "Vincenzo"}]
+    named = _named_eufy_sightings(NOW, cameras, roster, [])
+    assert [(row["person_entity"], row["observation_zone"]) for row in named] == [("person.vincenzo", "buildings")]
+    assert [row["name"] for row in _garage_bbq_activity(NOW, cameras, [], named)] == ["BBQ Grill"]
+    dismissed = {"camera_entity_id": "camera.garage", "detected_at": event_time, "review_status": "dismissed"}
+    assert _named_eufy_sightings(NOW, cameras, roster, [dismissed]) == []
+
+
+def test_gui_presence_uses_shared_projection_and_requires_admin(monkeypatch):
+    from fastapi import FastAPI
+    from app.domains import dashboard_routes
+    from app.access import authorize_admin
+
+    application = FastAPI()
+    application.include_router(dashboard_routes.router)
+    monkeypatch.setattr(dashboard_routes, "display_presence", lambda: {"current": [{"name": "Anna"}]})
+    with TestClient(application) as client:
+        assert client.get("/api/v1/estate-presence").status_code == 401
+        application.dependency_overrides[authorize_admin] = lambda: None
+        result = client.get("/api/v1/estate-presence")
+        assert result.json() == {"current": [{"name": "Anna"}]}
+        assert result.headers["Cache-Control"] == "private, no-store"

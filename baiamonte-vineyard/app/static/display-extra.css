@@ -596,3 +596,4 @@ header{height:10vh;min-height:72px}main{height:81vh;padding-left:3.2vw;padding-r
   border-radius:999px;border:1px solid var(--panel);background:var(--gold);color:#17130d;
   font-size:clamp(8px,.52vw,20px);font-weight:850;line-height:1.2
 }
+.tv-presence-camera small{color:var(--muted);font-size:clamp(8px,.64vw,24px);white-space:nowrap}

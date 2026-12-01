@@ -7,9 +7,9 @@ from statistics import median
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, Header, Query, Request
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 
-from ..access import authorize, has_finance_access
+from ..access import authorize, authorize_admin, has_finance_access
 from ..config import Settings, get_settings
 from ..db import fetch_all, fetch_one
 from ..display_data import display_payload
@@ -34,6 +34,7 @@ from ..production_impact import adjust_production_forecasts
 from ..service import estate_id, json_ready
 from ..varietal_yield import variety_key
 from ..official_facts import official_pipeline_context
+from .display_presence import display_presence
 from .harvest import latest_scouting_by_variety
 from .messaging import event_payload
 
@@ -181,6 +182,13 @@ def dashboard(year: int = Query(default_factory=lambda: date.today().year, ge=FI
         "historical_summary": historical["totals"] if historical["has_summary"] else None,
         "alerts": fetch_all("SELECT id,alert_type,severity,title,message,source_id,status,triggered_at FROM alerts WHERE estate_id=%s AND status='open' ORDER BY FIELD(severity,'critical','warning','info'),triggered_at DESC", (estate_id(),)) if year == current_year else [],
     })
+
+
+@router.get("/api/v1/estate-presence", dependencies=[Depends(authorize_admin)])
+def gui_estate_presence(response: Response) -> dict[str, Any]:
+    """Use the TV presence projection for the authenticated Today card."""
+    response.headers["Cache-Control"] = "private, no-store"
+    return display_presence()
 
 
 @router.get("/api/display-data", dependencies=[Depends(authorize)])

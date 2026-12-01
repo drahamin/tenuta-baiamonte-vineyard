@@ -1,8 +1,8 @@
 {
   "manifest_schema": 1,
-  "release_id": "baiamonte-tv-eufy-presence-1.11.163",
-  "release_version": "1.11.163",
-  "reviewed_base_commit": "47de4ed51f38bd1fc857e33d9ff36eed95c695c4",
+  "release_id": "baiamonte-gui-today-presence-1.11.164",
+  "release_version": "1.11.164",
+  "reviewed_base_commit": "0f6822a6f896dbdda89f63fa64127021dad199ea",
   "expected_entrypoint": [
     "python3",
     "/entrypoint.py"
@@ -16,7 +16,7 @@
     "238_enology_snapshot_retention_index.sql"
   ],
   "files": {
-    "app/static/display.html": "cd421075471facefdfc37de12a313af3e6e46a6c69cb0b062bf3a2456b8d70b5",
+    "app/static/display.html": "617ee30a05d3b6771cbc06248e714f10b13cea3be220541f9f217342870783ec",
     "scripts/garage_tv_rotation.py": "130087b726d8d2f338a8c783e5dea0f4d915e27e632b82c39dd1c18ff99fdcad",
     "app/planning_sync.py": "fbfe1e99828ef2c25f9922a4eae38a9c5552046e8f5a189d04cd2ffcd54880d7",
     "app/mcp_server.py": "2ef2d64a3be36bcfc31892bf53e09c56f79a247ab225366ee3defcb1e6611ea5",
@@ -36,7 +36,7 @@
     "app/domains/payroll.py": "c04fa42f4b0342f6cf19ca4db099467889e69a113ea07ec2a122f9ea03cd38e8",
     "app/domains/payroll_admin_routes.py": "80aa5540240caa5167cb5f24543a97a744a15211478a12dea657b7d75dcc76f3",
     "app/static/app.js": "b5e980a8e40cb933ea2d2c77ca457b17be075d93d749e060ffb94b99a33ce133",
-    "app/static/index.html": "aee6960803d1602a973d42148400edd96b1d5edd226767d1edee33d21885ce61",
+    "app/static/index.html": "86929971372287e0b881b7c5f99cc43ff3a793ca8917d8a230b51cb0a858f44e",
     "app/static/assets/cellar.js": "efe46bba2572555a9ec3ffb8cd464c38ce89ecbc1072b890123c8efc35c10163",
     "app/static/control-center.css": "dfd95ce1b3d450cb01795e92f1b49dc51c2eb0b297fcd3d3b782806c835736c0",
     "app/static/assets/olives-planning.js": "42c1280fd31cc1eef020f11a2afedc530b665c371295a02f2e368c5cf2c7f829",
@@ -54,9 +54,9 @@
     "db/migrations/232_mobile_intake_source_drafts.sql": "1fac17fcfd633432de592062dc7cc998db85767175aaf965257b3f2385e8ec26",
     "db/migrations/233_mobile_intake_result_upgrade.sql": "dff48185a6e3534f8d6d9f58ddbe058783982fda0a85d6970cbdd7a074ec87e5",
     "db/migrations/234_direct_mobile_sessions.sql": "c6520b208fff4a7fe0c8067fd1287ae5ee53e7bb9b89b6ff424dbb4747657cd6",
-    "config.yaml": "c7dc1efabeb14889cb59c295f47f1589ffdc4488e120c0f393fb8d7e37d01e11",
+    "config.yaml": "348f2ffb83fb778bb99563950577107a40c25598478004bb875fe5fd618386d8",
     "Dockerfile": "96cdf45df8764d463a3586a9ae381bf1240e91a09429a4c51e9e54b3b11edac2",
-    "CHANGELOG.md": "657391a6800a2ecee6750233264e587b6e6f37772b99594af5ecbea2bf862b84",
+    "CHANGELOG.md": "155708701a6a0b71319f5a470ae670800ebebc2713e2cd11c86a55e00c26ea29",
     "app/domains/enology_process.py": "393c647bde64716ad03394c3415ffa6e1f867aca9dff4b43d292b350d0e141b9",
     "app/domains/laffort_catalog.py": "e78ab698ae9be6c2b1150128b4a5cacf98618fdc9b4ba3dcc24cd81aabb252fc",
     "app/static/assets/enology-process.js": "ba0089c19c984d5e584ee118fc5601611eb2321bd0d5f3b423c126a2a7a959b7",
@@ -64,7 +64,7 @@
     "app/domains/admin_routes.py": "9d0462e321fcf4609d5e4a03efc529a7c6fb7d1dc660d5ad02cb2b81f5f2c49b",
     "app/domains/admin_control.py": "1a21b5f34491186994c2a5764bcb7410376f4be1d0a3c4a8968c8565d2c9d502",
     "app/static/assets/payroll.js": "9ab8f805057902824d4a4a0cceb24c228ffab8d8c93a9d7e43c8165995eae6c3",
-    "app/static/assets/performance.js": "1dbbd8f068f94c5a35ff63d5c10dc1de9510fa1d102103a1b1bd2a37743a2414",
+    "app/static/assets/performance.js": "bb3faaee5b259d3dc0ce93d5697e8865d2e049ed43762d24a5db2745c831654e",
     "app/domains/olives.py": "e8c4da366016a7900d0f767114740a70d4e3441478c71889ec6862a7bbeba44c",
     "app/static/assets/owner-labor-review.js": "db7f5ad933567fcf89ded1bcc30ad10316f2bf3f0a355ed53d054cb71794678f",
     "requirements.txt": "85bfb39228aea26a0df306a1124324aff193a8360d20c178ecee121848fb1730",
@@ -98,7 +98,7 @@
     "app/mlf_schema.py": "246bd3a49c15503bc577606ce33bbfd5dcbd9f20d99b7163549991ad3068eabe",
     "db/migrations/236_enology_mlf_schema_only.sql": "de8a399b995485b33987fb9d120e3ccd794cf53ea077fc6dbeb0859b3a9d49ce",
     "app/etna.py": "f6f3ed8479fd0ad269d0e8e307ca1752b02ba067c5b62c2759228793a397b969",
-    "app/static/display.js": "65e393ff7d61bf002aa422f6627622acc0f7843740ade6970e74cf15e4af976e",
+    "app/static/display.js": "d4ddefb36919a1c3601c92eeb2c85a4e959da4b85efde54c81c92aaa6469948a",
     "db/migrations/237_separate_grecanico_demijohn_placements.sql": "ec3925a34a7db58d3d79bd76b4d5b0c60dba03c0c045f6badeb34c3ef03f55f4",
     "app/domains/cistern_reference.py": "03fe7a2d5b0c1bfd3bccf4fab586d619e94a672539ddefba0c3f742591af0cfd",
     "app/intake_scope.py": "561199739850382d8385ab2aee2b96cfee7f7baa53af18d52a26bc13f5321ee2",
@@ -116,9 +116,9 @@
     "app/domains/camera_snapshot_evidence.py": "4fefd7fe5077c5e75a2d3fa73d424f47ffb603e877d51fd0df064c2ed3e9d75d",
     "app/domains/camera_naming.py": "981e86b8aaf2c02453f52839869001f2416cf5a1cca8dea70b023bc7e7c67c3b",
     "app/display_server.py": "f0680bc14682e7e83138e41593a606bd68e1e896876c85673ae48348f9784eb2",
-    "app/domains/worker_vehicle_presence.py": "4eb5626b317e53b003c8d62c5cd21f880a50ba43b732b3240163c362783eeb5d",
+    "app/domains/worker_vehicle_presence.py": "67a6f178268c1eb161fdc7dd9951446dcdbd3bb6f22b5500328f60a737f578d9",
     "app/domains/communications_whatsapp_assistant.py": "12480a9e9e71907228bf3e085ae1811a822b8b8bf8a391fb333cd8b51c06c1ed",
-    "app/static/display-extra.css": "56f09172bcd591aa399348f13ed3d314ecf662be97bd1789842e24cb2a679e5d",
+    "app/static/display-extra.css": "7017c1594e4862651654263793254247109e8b47b12ecd6ffe661bc7ff91b9ae",
     "app/static/assets/display-estate-default.css": "1d269d85d8a55c79c92cd25be8b6289c500bd0d89190e155be91ec05f82e39e5",
     "app/domains/camera_preview.py": "38d0e840135434b6f9f107f452c7a451b9dbf63db1db2293f34c2da542f33c71",
     "app/static/assets/tv-config.js": "e6c8c0c5cf7f1c0cb54c8c5b9861dbda08f6d1a9fb81c8047c6119ad612a002c",
@@ -128,8 +128,12 @@
     "app/static/display-theme.css": "f727078ca47087a3b6105a7d09b7dc123a694e35979258a51a55ef609dfe082e",
     "app/static/assets/network-operations.js": "3eabcbeb08abbe45c27badcfa15c378dff69a75582b4d6f913bbc6d27047ff6a",
     "db/migrations/238_enology_snapshot_retention_index.sql": "2a2b9c0d213d918808e8baae51cb8f02830f818bd1b2d0dfb9d8687364f2803c",
-    "app/domains/display_presence.py": "ecd855879228c1923378270384f9e0c186cd66c05951614168a8afeceec8b5a8",
-    "app/domains/camera_routes.py": "8676ce98aebf48b7cba890d8dd0cb1b7913969564d4376ebf848a0e68f0abf74"
+    "app/domains/display_presence.py": "78886643ce093bb1bc5c245f0080d45cd859cccc9d9425d586ff0673f5d1607d",
+    "app/domains/camera_routes.py": "8676ce98aebf48b7cba890d8dd0cb1b7913969564d4376ebf848a0e68f0abf74",
+    "app/domains/dashboard_routes.py": "781fe18116af61d8c2fcc0ed7569f249e01afee99f4d60b26a1322d2569ba387",
+    "app/static/assets/estate-presence.js": "dcb0a5c8a313c48e114a3d2908cda885d4bd620ecc826bf26330c7d14d77bbde",
+    "app/static/assets/today-presence.js": "fb5c1d9cb2179d851e4a99ba8a411ec9b39d17f452cfffbad0a230e7875952fc",
+    "app/static/assets/today-presence.css": "47329fb8ce38ffcb98e2ecdf8e681c25a8f0a11fbcc12ec0aa4997f3ca3ce19a"
   },
   "migration_dispositions": [
     {

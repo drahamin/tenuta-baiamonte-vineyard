@@ -41,7 +41,8 @@ EXPECTED_EXTRACTED_ROUTES = {
         "DELETE /api/v1/agronomy/tanks/{container_id}", "POST /api/v1/agronomy/tanks/{container_id}/maintenance",
     },
     "dashboard_routes": {
-        "GET /api/v1/dashboard", "GET /api/display-data", "GET /api/v1/grapes/dashboard",
+        "GET /api/v1/dashboard",
+        "GET /api/v1/estate-presence", "GET /api/display-data", "GET /api/v1/grapes/dashboard",
         "GET /api/v1/history/overview",
     },
     "intelligence_routes": {

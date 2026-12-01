@@ -1,4 +1,4 @@
-"""Small, read-only presence projection for the internal estate TV."""
+"""Read-only presence projection for the estate TV and authenticated Today page."""
 
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ from ..intelligence import (
     cached_home_assistant_directory, current_home_assistant_presence, home_assistant_local_only_user_ids, home_assistant_people,
 )
 from ..service import estate_id
+from .camera_naming import canonical_camera_name
 from .camera_routes import _camera_row
 from .people_presence import TIMESHEET_PRESENCE_SPECS
 from .worker_vehicle_presence import _camera_zone, _match_person_label
@@ -130,28 +131,31 @@ def _presence_rows(now: datetime) -> tuple[list[dict], list[dict], list[dict]]:
         params,
     )
     camera_events = fetch_all(
-        "SELECT camera_entity_id,camera_name,detected_at,metadata FROM camera_security_events "
-        "WHERE estate_id=%s AND detected_at BETWEEN %s AND %s AND event_type='recognized person' "
-        "AND review_status<>'rejected' ORDER BY detected_at DESC LIMIT 160",
+        "SELECT camera_entity_id,camera_name,detected_at,event_type,metadata,review_status FROM camera_security_events "
+        "WHERE estate_id=%s AND detected_at BETWEEN %s AND %s "
+        "AND (event_type='recognized person' OR (event_type='person' "
+        "AND camera_entity_id IN ('camera.garage','camera.bbq_grill_2','camera.solar_wall_light_cam'))) "
+        "ORDER BY detected_at DESC LIMIT 160",
         params,
     )
     return people, cars, camera_events
 
 
-def _named_eufy_sightings(now: datetime, states: dict, roster: list[dict], events: list[dict]) -> list[dict]:
+def _named_eufy_sightings(now: datetime, cameras: list[dict], roster: list[dict], events: list[dict]) -> list[dict]:
     """Treat a label as a sighting only when it was reported next to the event."""
+    dismissed = {(row["camera_entity_id"], _utc(row["detected_at"]))
+                 for row in events if row.get("review_status") == "dismissed"}
     candidates = []
     for row in events:
+        if row.get("review_status") == "dismissed" or row.get("event_type", "recognized person") != "recognized person":
+            continue
         try:
             metadata = json.loads(row.get("metadata") or "{}")
         except (TypeError, ValueError):
             continue
         candidates.append((row["camera_entity_id"], row["camera_name"], row["detected_at"],
                            metadata.get("person_name"), metadata.get("person_name_at")))
-    for item in states.values():
-        if not str(item.get("entity_id") or "").startswith("camera."):
-            continue
-        camera = _camera_row(item, states)
+    for camera in cameras:
         recognition = camera["detections"].get("recognized person", {})
         if recognition.get("active"):
             candidates.append((camera["entity_id"], camera["name"], recognition.get("last_changed"),
@@ -159,13 +163,39 @@ def _named_eufy_sightings(now: datetime, states: dict, roster: list[dict], event
     result = []
     for camera, camera_name, detected, label, reported in candidates:
         when, label_time = _utc(detected), _utc(reported)
-        if not when or not label_time or when > now or abs(when - label_time) > timedelta(minutes=2):
+        if not when or not label_time or when > now or (camera, when) in dismissed or abs(when - label_time) > timedelta(minutes=2):
             continue
         entity = _match_person_label(str(label or ""), roster)
         if entity:
             result.append({"person_entity": entity, "camera_entity_id": camera, "observed_at": when,
                            "observation_zone": _camera_zone(camera, camera_name), "source_kind": "eufy_edge"})
     return result
+
+
+def _garage_bbq_activity(now: datetime, cameras: list[dict], events: list[dict], named: list[dict]) -> list[dict]:
+    """Report recent person detections without inferring identity from activity."""
+    areas = {"camera.garage", "camera.bbq_grill_2", "camera.solar_wall_light_cam"}
+    dismissed = {(row["camera_entity_id"], _utc(row["detected_at"]))
+                 for row in events if row.get("review_status") == "dismissed"}
+    candidates = [(row["camera_entity_id"], row.get("camera_name"), _utc(row["detected_at"]))
+                  for row in events if row.get("review_status") != "dismissed"]
+    for camera in cameras:
+        for event_type in ("person", "recognized person"):
+            event = camera["detections"].get(event_type, {})
+            if event.get("active"):
+                candidates.append((camera["entity_id"], camera["name"], _utc(event.get("last_changed"))))
+    recent = {}
+    for entity, label, observed in candidates:
+        if entity not in areas or observed is None or not timedelta(0) <= now - observed <= CAMERA_RECENT:
+            continue
+        if (entity, observed) in dismissed or any(
+            row["camera_entity_id"] == entity and abs(_utc(row["observed_at"]) - observed) <= timedelta(seconds=90)
+            for row in named if row.get("camera_entity_id") and _utc(row.get("observed_at"))
+        ):
+            continue
+        if entity not in recent or observed > recent[entity][0]:
+            recent[entity] = (observed, canonical_camera_name(entity, label))
+    return [{"name": name, "at": observed.isoformat()} for observed, name in sorted(recent.values(), reverse=True)]
 
 
 def project_presence(now: datetime, profiles: dict, states: dict, people: list[dict], cars: list[dict]) -> list[dict]:
@@ -298,7 +328,8 @@ def display_presence() -> dict:
         for entity, profile in profiles.items():
             directory[entity] = {**directory.get(entity, {}), **profile}
         roster = [{**profile, "person_entity": entity} for entity, profile in directory.items() if entity not in hidden]
-        people.extend(_named_eufy_sightings(now, snapshot, roster, camera_events))
+        cameras = [_camera_row(item, snapshot) for entity, item in snapshot.items() if entity.startswith("camera.")]
+        people.extend(_named_eufy_sightings(now, cameras, roster, camera_events))
         rows = project_presence(now, {key: value for key, value in profiles.items() if key not in hidden},
                                 {key: value for key, value in states.items() if key not in hidden},
                                 [row for row in people if row["person_entity"] not in hidden],
@@ -313,6 +344,7 @@ def display_presence() -> dict:
             path = row.pop("picture_path") or ""
             row["avatar"] = _portrait(path, int(now.timestamp() // 3600)) if isinstance(path, str) and path else None
             groups[group].append(row)
-        payload = {"checked_at": now.isoformat(), **groups, "counts": counts}
+        payload = {"checked_at": now.isoformat(), **groups, "counts": counts,
+                   "camera_activity": _garage_bbq_activity(now, cameras, camera_events, people)}
         _cached_payload = (monotonic(), payload)
         return payload
