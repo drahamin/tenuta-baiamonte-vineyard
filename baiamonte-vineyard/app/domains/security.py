@@ -387,8 +387,7 @@ def _known_vehicle_identity_basis(
         str(value or "").casefold().strip()
         for value in (vehicle_color, vehicle_make, vehicle_model, vehicle_type)
     ]
-    meaningful = {value for value in appearance if value and value not in {"unknown", "car", "vehicle"}}
-    if len(meaningful) < 2:
+    if not person_entity or not _appearance_signature(vehicle_make, vehicle_model, vehicle_color):
         return None
     return "appearance:" + "|".join([str(person_entity or "unlinked").casefold().strip(), *appearance])
 
@@ -1623,6 +1622,12 @@ def update_vehicle_movement(movement_id: str, payload: dict[str, Any], request: 
             display_name = tag_label or str((staff or {}).get("name") or "").strip() or " ".join(
                 str(current.get(key) or "").strip() for key in ("vehicle_color", "vehicle_make", "vehicle_model")
             ).strip() or "Known vehicle"
+            grouped_tag = re.search(
+                r"\b(?:[2-9]|[1-9][0-9]+|two|three|multiple)\s+(?:cars|vehicles)\b",
+                tag_label or "", re.IGNORECASE,
+            )
+            staff_already_registered = any(vehicle.get("person_entity") == person_entity for vehicle in known)
+            can_register = identity_basis and not grouped_tag and (plate or not staff_already_registered)
             observation_increment = 0 if current.get("review_status") == "confirmed" else 1
             if selected:
                 cursor.execute(
@@ -1634,7 +1639,7 @@ def update_vehicle_movement(movement_id: str, payload: dict[str, Any], request: 
                      observation_increment, current.get("observed_at"), current.get("observed_at"),
                      current.get("observed_at"), current.get("observed_at"), estate_id(), known_vehicle_id),
                 )
-            elif identity_basis:
+            elif can_register:
                 identity_key = hashlib.sha256(identity_basis.encode()).hexdigest()
                 known_vehicle_id = str(uuid4())
                 cursor.execute(

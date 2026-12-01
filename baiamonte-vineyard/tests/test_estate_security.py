@@ -42,6 +42,8 @@ def test_known_vehicle_identity_uses_stable_evidence_not_free_text_tags():
     assert golf == "appearance:person.giancarlo|silver|volkswagen|golf|hatchback"
     assert _known_vehicle_identity_basis("AB123CD", "person.giancarlo", None, None, None, None) == "plate:AB123CD"
     assert _known_vehicle_identity_basis(None, "person.giancarlo", "white", "unknown", "unknown", "vehicle") is None
+    assert _known_vehicle_identity_basis(None, "person.giancarlo", "black", None, None, "SUV") is None
+    assert _known_vehicle_identity_basis(None, None, "silver", "Volkswagen", "Golf", "hatchback") is None
 
 
 def test_plate_crop_uses_original_frame_and_enlarges_the_plate_region():

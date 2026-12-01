@@ -169,10 +169,17 @@ function renderParkingGateContext(form, candidates){
 const normalizeReviewPlate=value=>String(value||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 const reviewPlateConflict=(plate,vehicle)=>Boolean(normalizeReviewPlate(plate)&&normalizeReviewPlate(vehicle?.license_plate)
   &&normalizeReviewPlate(plate)!==normalizeReviewPlate(vehicle.license_plate));
-const reviewVehicleOption=vehicle=>{
-  const plate=vehicle.license_plate?` · ${vehicle.license_plate}`:' · no registered plate';
-  return `<option value="${esc(vehicle.id)}">${esc((vehicle.display_name||securityVehicleName(vehicle))+plate)}</option>`;
+const reviewKnownVehicleLabel=vehicle=>{
+  const name=vehicle.display_name||securityVehicleName(vehicle);
+  const description=[vehicle.vehicle_color,vehicle.vehicle_make,vehicle.vehicle_model].filter(Boolean).join(' ');
+  return description&&!name.toLowerCase().includes(description.toLowerCase())?`${name} · ${description}`:name;
 };
+const reviewVehicleOption=vehicle=>{
+  const plate=vehicle.license_plate?` · ${vehicle.license_plate}`:'';
+  return `<option value="${esc(vehicle.id)}">${esc(reviewKnownVehicleLabel(vehicle)+plate)}</option>`;
+};
+const reviewVehicleChoices=()=>[...(securityWorkspace?.known_vehicles||[])]
+  .sort((a,b)=>reviewKnownVehicleLabel(a).localeCompare(reviewKnownVehicleLabel(b)));
 
 function setupReviewSaveFeedback(form,known){
   let feedback=form.querySelector('#securityReviewSaveFeedback');
@@ -216,7 +223,7 @@ function renderOtherVehicleReviews(form, current){
   section.replaceChildren();
   if(!other.length)return;
 
-  const known=securityWorkspace?.known_vehicles||[];
+  const known=reviewVehicleChoices();
   const staff=securityWorkspace?.staff||[];
   const heading=document.createElement('h3');
   heading.textContent=other.length===1?'Other vehicle in this frame':'Other vehicles in this frame';
@@ -313,7 +320,7 @@ async function openSecurityReview(id){
   const form=$('securityMovementForm');form.reset();form.elements.id.value=row.id;form.elements.movement_state.value=row.movement_state||'unknown';form.elements.license_plate.value=row.license_plate||'';form.elements.subject_category.value=row.subject_category||'unknown';form.elements.tag_label.value=row.tag_label||row.staff_name||'';form.elements.flagged.checked=Boolean(row.flagged);form.elements.flag_reason.value=row.flag_reason||'';form.elements.review_status.value=row.review_status==='rejected'?'rejected':'confirmed';form.elements.review_notes.value=row.review_notes||'';
   const staffSelect=form.elements.staff_person_entity,linkedPerson=String(row.staff_person_entity||'');staffSelect.innerHTML='<option value="">Not linked</option>'+((securityWorkspace?.staff)||[]).map(person=>`<option value="${esc(person.person_entity)}">${esc(person.name)}</option>`).join('');staffSelect.value=[...staffSelect.options].some(option=>option.value===linkedPerson)?linkedPerson:'';staffSelect.dispatchEvent(new Event('change',{bubbles:true}));
   const knownSelect=form.elements.known_vehicle_id;
-  const known=securityWorkspace?.known_vehicles||[];
+  const known=reviewVehicleChoices();
   knownSelect.innerHTML='<option value="">Choose a known vehicle or enter a new tag</option>'+known.map(reviewVehicleOption).join('');
   knownSelect.value=known.some(vehicle=>String(vehicle.id)===String(row.known_vehicle_id))?String(row.known_vehicle_id):'';
   const syncKnown=()=>{
