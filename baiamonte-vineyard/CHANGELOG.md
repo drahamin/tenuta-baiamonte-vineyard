@@ -1,3 +1,8 @@
+## 1.11.161
+
+- Show consistent vehicle descriptions in both Security review pickers.
+- Keep generic and grouped sightings out of the known-vehicle registry.
+
 ## 1.11.160
 
 - Compare new parking sightings against human-confirmed vehicle crops from the same camera.
