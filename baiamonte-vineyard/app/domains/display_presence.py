@@ -6,6 +6,7 @@ import base64
 from datetime import datetime, time, timedelta, timezone
 from functools import lru_cache
 from io import BytesIO
+import json
 import ipaddress
 import re
 import threading
@@ -23,10 +24,15 @@ from ..intelligence import (
     cached_home_assistant_directory, current_home_assistant_presence, home_assistant_local_only_user_ids, home_assistant_people,
 )
 from ..service import estate_id
+from .camera_routes import _camera_row
 from .people_presence import TIMESHEET_PRESENCE_SPECS
+from .worker_vehicle_presence import _camera_zone, _match_person_label
 
 ROME = ZoneInfo("Europe/Rome")
 LAN = tuple(ipaddress.ip_network(block) for block in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"))
+# Existing private CloudConnexa relay observed serving the estate kiosks.
+ESTATE_DISPLAY_VPN_RELAY = ipaddress.ip_address("100.96.1.50")
+ESTATE_DISPLAY_VPN_HOST = "ha.dashboard.baiamonte"
 PERSON_ID = re.compile(r"person\.[a-z0-9_]+")
 PORTRAIT_PATH = re.compile(
     r"(?:/api/image/serve/[a-f0-9]{32}/[0-9]{1,4}x[0-9]{1,4}"
@@ -51,7 +57,7 @@ def _internal_address(value: str) -> bool:
     except ValueError:
         return False
     address = getattr(address, "ipv4_mapped", None) or address
-    return address.is_loopback or any(address in block for block in LAN)
+    return address == ESTATE_DISPLAY_VPN_RELAY or address.is_loopback or any(address in block for block in LAN)
 
 
 def internal_presence_request(request) -> bool:
@@ -62,7 +68,7 @@ def internal_presence_request(request) -> bool:
     )):
         return False
     host = request.url.hostname or ""
-    local_host = host == "localhost" or host.endswith(".local") or _internal_address(host)
+    local_host = host in {"localhost", ESTATE_DISPLAY_VPN_HOST} or host.endswith(".local") or _internal_address(host)
     return bool(local_host and request.client and _internal_address(request.client.host))
 
 
@@ -102,12 +108,12 @@ def _utc(value) -> datetime | None:
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
 
-def _presence_rows(now: datetime) -> tuple[list[dict], list[dict]]:
+def _presence_rows(now: datetime) -> tuple[list[dict], list[dict], list[dict]]:
     local_day_start = datetime.combine(now.astimezone(ROME).date(), time.min, tzinfo=ROME)
     start = (local_day_start.astimezone(timezone.utc) - GATE_RECENT).replace(tzinfo=None)
     params = (estate_id(), start, now.replace(tzinfo=None))
     people = fetch_all(
-        "SELECT person_entity,observed_at,observation_zone FROM worker_person_observations "
+        "SELECT person_entity,observed_at,observation_zone,camera_entity_id,source_kind FROM worker_person_observations "
         "WHERE estate_id=%s AND observed_at BETWEEN %s AND %s AND person_entity IS NOT NULL "
         "AND (source_kind='eufy_familiar_person' OR review_status='confirmed') AND review_status<>'rejected' ORDER BY observed_at DESC LIMIT 160",
         params,
@@ -123,12 +129,49 @@ def _presence_rows(now: datetime) -> tuple[list[dict], list[dict]]:
         "ORDER BY m.observed_at DESC,(m.movement_state='exit') DESC LIMIT 240",
         params,
     )
-    return people, cars
+    camera_events = fetch_all(
+        "SELECT camera_entity_id,camera_name,detected_at,metadata FROM camera_security_events "
+        "WHERE estate_id=%s AND detected_at BETWEEN %s AND %s AND event_type='recognized person' "
+        "AND review_status<>'rejected' ORDER BY detected_at DESC LIMIT 160",
+        params,
+    )
+    return people, cars, camera_events
+
+
+def _named_eufy_sightings(now: datetime, states: dict, roster: list[dict], events: list[dict]) -> list[dict]:
+    """Treat a label as a sighting only when it was reported next to the event."""
+    candidates = []
+    for row in events:
+        try:
+            metadata = json.loads(row.get("metadata") or "{}")
+        except (TypeError, ValueError):
+            continue
+        candidates.append((row["camera_entity_id"], row["camera_name"], row["detected_at"],
+                           metadata.get("person_name"), metadata.get("person_name_at")))
+    for item in states.values():
+        if not str(item.get("entity_id") or "").startswith("camera."):
+            continue
+        camera = _camera_row(item, states)
+        recognition = camera["detections"].get("recognized person", {})
+        if recognition.get("active"):
+            candidates.append((camera["entity_id"], camera["name"], recognition.get("last_changed"),
+                               camera.get("person_name"), camera.get("person_name_at")))
+    result = []
+    for camera, camera_name, detected, label, reported in candidates:
+        when, label_time = _utc(detected), _utc(reported)
+        if not when or not label_time or when > now or abs(when - label_time) > timedelta(minutes=2):
+            continue
+        entity = _match_person_label(str(label or ""), roster)
+        if entity:
+            result.append({"person_entity": entity, "camera_entity_id": camera, "observed_at": when,
+                           "observation_zone": _camera_zone(camera, camera_name), "source_kind": "eufy_edge"})
+    return result
 
 
 def project_presence(now: datetime, profiles: dict, states: dict, people: list[dict], cars: list[dict]) -> list[dict]:
     day = now.astimezone(ROME).date()
     latest_people = {}
+    eufy_sightings = {}
     for row in people:
         observed = _utc(row.get("observed_at"))
         if observed and observed <= now:
@@ -136,6 +179,16 @@ def project_presence(now: datetime, profiles: dict, states: dict, people: list[d
             prior = latest_people.get(entity)
             if not prior or observed > prior[0]:
                 latest_people[entity] = (observed, row)
+            if observed.astimezone(ROME).date() == day and row.get("source_kind") in {"eufy_edge", "eufy_familiar_person"}:
+                key = (entity, row.get("camera_entity_id"))
+                eufy_sightings.setdefault(key, set()).add(observed)
+    counts = {}
+    for (entity, _), times in eufy_sightings.items():
+        prior = None
+        for observed in sorted(times):
+            if prior is None or observed - prior > timedelta(seconds=90):
+                counts[entity] = counts.get(entity, 0) + 1
+                prior = observed
 
     latest_cars = {}
     today_cars = {}
@@ -192,6 +245,7 @@ def project_presence(now: datetime, profiles: dict, states: dict, people: list[d
         changed = _utc(location_state.get("last_changed"))
         name = str(profile.get("name") or attrs.get("friendly_name") or (car and car[1].get("person_name"))
                    or entity.removeprefix("person.").replace("_", " ").title()).strip()
+        name = re.sub(r"\s+\([^()]+\)$", "", name)
         name = " ".join(name.split()[:2])[:44] or entity.removeprefix("person.").title()
         recent_person = person and now - person[0] <= CAMERA_RECENT and (
             location != "away" or (changed is not None and person[0] > changed)
@@ -214,8 +268,10 @@ def project_presence(now: datetime, profiles: dict, states: dict, people: list[d
         vehicle = ""
         if car and status != "earlier_person" and (entity in active_cars or status.startswith("earlier")):
             vehicle = " ".join(str(car[1].get(key) or "").strip() for key in ("vehicle_make", "vehicle_model")).strip()[:42]
+        eufy = bool(person and person[1].get("source_kind") in {"eufy_edge", "eufy_familiar_person"})
         rows.append({"name": name, "status": status, "at": observed.isoformat(), "vehicle": vehicle,
-                     "picture_path": attrs.get("entity_picture")})
+                     "picture_path": attrs.get("entity_picture"), "eufy_sightings": counts.get(entity, 0),
+                     "eufy": eufy and status in {"recent_person", "earlier_person"}})
     rank = {"on_site": 0, "recent_person": 1, "vehicle": 2, "earlier_person": 3, "earlier_vehicle": 3, "earlier_exit": 3}
     return sorted(rows, key=lambda row: (rank[row["status"]], -datetime.fromisoformat(row["at"]).timestamp(), row["name"]))
 
@@ -230,11 +286,19 @@ def display_presence() -> dict:
         profiles = {entity: profile for entity, profile in people_profiles().items() if isinstance(profile, dict)}
         home_assistant_people()  # Refresh the shared snapshot. An expired fallback cannot count as live.
         blocked = home_assistant_local_only_user_ids()
-        states = {entity: item for entity, item in cached_home_assistant_directory()["states"].items()
+        snapshot = cached_home_assistant_directory()["states"]
+        states = {entity: item for entity, item in snapshot.items()
                   if PERSON_ID.fullmatch(entity) or entity.startswith("device_tracker.")}
         hidden = {entity for entity, item in states.items() if (item.get("attributes") or {}).get("user_id") in blocked}
         hidden.update(entity for entity, profile in profiles.items() if profile.get("ha_user_id") in blocked)
-        people, cars = _presence_rows(now)
+        people, cars, camera_events = _presence_rows(now)
+        directory = {str(car["person_entity"]): {"name": car.get("person_name")} for car in cars}
+        directory.update({entity: {"name": (item.get("attributes") or {}).get("friendly_name")}
+                          for entity, item in states.items() if PERSON_ID.fullmatch(entity)})
+        for entity, profile in profiles.items():
+            directory[entity] = {**directory.get(entity, {}), **profile}
+        roster = [{**profile, "person_entity": entity} for entity, profile in directory.items() if entity not in hidden]
+        people.extend(_named_eufy_sightings(now, snapshot, roster, camera_events))
         rows = project_presence(now, {key: value for key, value in profiles.items() if key not in hidden},
                                 {key: value for key, value in states.items() if key not in hidden},
                                 [row for row in people if row["person_entity"] not in hidden],

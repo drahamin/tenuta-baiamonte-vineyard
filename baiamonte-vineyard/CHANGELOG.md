@@ -1,3 +1,8 @@
+## 1.11.163
+
+- Include linked Eufy person events and show distinct daily sightings beside each TV presence portrait.
+- Serve Today presence through the existing private kiosk VPN relay.
+
 ## 1.11.162
 
 - Add a compact estate presence panel to the internal TV Today page, with profile photos, vehicle evidence and earlier sightings.
