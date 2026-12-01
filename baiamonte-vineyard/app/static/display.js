@@ -401,6 +401,40 @@ function render(d){
   $('offline').hidden=true;
   redraw();
 }
+let presenceChecked=0,presenceLoading=false,presenceRendered='';
+function renderTvPresence(payload){
+  const panel=$('tvPresence'),content=$('tvPresencePeople');
+  const checked=Date.parse(payload?.checked_at);
+  if(!Number.isFinite(checked)||Date.now()-checked>180000){panel.hidden=true;return}
+  presenceChecked=checked;
+  const labels={on_site:'On site',recent_person:'Seen on estate',vehicle:'Car on site',
+    earlier_person:'Seen',earlier_vehicle:'Car seen',earlier_exit:'Car left'};
+  const timeFormat=new Intl.DateTimeFormat([], {hour:'2-digit',minute:'2-digit',timeZone:'Europe/Rome'});
+  const badges=(rows,total)=>rows.map(person=>{
+    const initials=String(person.name||'').split(/\s+/).slice(0,2).map(word=>word.charAt(0)).join('').toUpperCase();
+    const avatar=/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(person.avatar||'')
+      ? `<img src="${person.avatar}" alt="" width="96" height="96">`:'';
+    const time=Date.parse(person.at), label=labels[person.status]||'Seen';
+    const detail=[label,person.vehicle,person.status!=='on_site'&&Number.isFinite(time)?timeFormat.format(time):''].filter(Boolean).join(' · ');
+    return `<div class="tv-presence-person" title="${esc(person.name+' · '+detail)}"><span class="tv-presence-avatar" aria-hidden="true">${esc(initials)}${avatar}</span><span><b>${esc(person.name)}</b><small>${esc(detail)}</small></span></div>`;
+  }).join('')+(total>rows.length?`<span class="tv-presence-more">+${total-rows.length}</span>`:'');
+  const current=payload.current||[],earlier=payload.earlier||[];
+  const now=current.length?badges(current,payload.counts?.current):'<span class="tv-presence-empty">No current presence reported</span>';
+  const history=earlier.length?`<div class="tv-presence-group tv-presence-earlier"><span>Earlier today</span><div>${badges(earlier,payload.counts?.earlier)}</div></div>`:'';
+  const markup=`<div class="tv-presence-group tv-presence-current"><span>Latest activity</span><div>${now}</div></div>${history}`;
+  if(markup!==presenceRendered){content.innerHTML=markup;presenceRendered=markup}
+  panel.hidden=false;
+}
+async function refreshTvPresence(){
+  if(document.hidden||presenceLoading)return;
+  if(Date.now()-presenceChecked>180000)$('tvPresence').hidden=true;
+  presenceLoading=true;
+  try{
+    const response=await fetch('api/estate-presence',{cache:'no-store'});
+    if(response.ok)renderTvPresence(await response.json());
+    else if(response.status===404){$('tvPresence').hidden=true;presenceChecked=0}
+  }catch(_presenceUnavailable){}finally{presenceLoading=false}
+}
 function reportDisplayError(error){try{const message=String(error?.stack||error?.message||error||'Unknown kiosk render error').slice(0,1800);fetch('api/client-error',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message,user_agent:navigator.userAgent,version:document.querySelector('meta[name="baiamonte-version"]')?.content||''}),keepalive:true}).catch(()=>{})}catch(_reportError){}}
 window.addEventListener('error',event=>reportDisplayError(event.error||event.message));window.addEventListener('unhandledrejection',event=>reportDisplayError(event.reason));
 let retriedDisplayGeneration=null;
@@ -421,7 +455,7 @@ async function refresh(force=false){
     $('offline').hidden=false;
   }finally{refreshInFlight=false}
 }
-document.querySelectorAll('[data-go]').forEach(button=>button.onclick=()=>show(button.dataset.go));$('previous').onclick=()=>moveScreen(-1);$('next').onclick=()=>moveScreen(1);$('pause').onclick=()=>setPaused(!paused);$('controlToggle').onclick=()=>toggleControlPanel();$('controlClose').onclick=()=>toggleControlPanel(false);$('tvPageSelect').onchange=event=>show(event.target.value);$('tvBrightness').oninput=event=>setMapBrightness(event.target.value,true);$('tvCycle').oninput=event=>setCycleSeconds(event.target.value,true);$('refreshNow').onclick=()=>refresh(true);$('controlReset').onclick=resetLocalControls;$('fullscreen').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();document.addEventListener('keydown',handleSamsungRemote,true);document.addEventListener('keyup',handleSamsungRemote,true);document.addEventListener('click',event=>{if(!$('tvControlPanel')?.contains(event.target))setTimeout(restoreTvFocus,0)});document.addEventListener('visibilitychange',()=>{if(!document.hidden){registerSamsungRemoteKeys();restoreTvFocus();refresh();if(cameraScreens.includes(screen))refreshCameras();if(screen===5)refreshTraffic('adsb');if(screen===6)refreshTraffic('ais')}});document.querySelectorAll('.app-map-host iframe').forEach(bindFrameRemoteControls);window.addEventListener('resize',redraw);window.addEventListener('focus',restoreTvFocus);window.addEventListener('pageshow',()=>{registerSamsungRemoteKeys();restoreTvFocus()});registerSamsungRemoteKeys();restoreTvFocus();syncPageOptions();setMapBrightness(tvPreferences.mapBrightness??125);setCycleSeconds(tvPreferences.cycleSeconds??25);clock();setInterval(clock,document.documentElement.dataset.lowPower==='true'?15000:1000);refresh();setInterval(()=>refreshCameras(),60000);setInterval(()=>{if(screen===5)refreshTraffic('adsb');if(screen===6)refreshTraffic('ais')},60000);setInterval(()=>{if(!tvUrgentFindings.length)return;tvUrgentRotationIndex+=1;drawTvUrgentFindings()},12000);setInterval(()=>{if(document.hidden||screen!==2)return;todayMarkerPulse+=.55;redraw()},500);setInterval(()=>{if(document.hidden)return;scrollIntelligenceAlerts();scrollTvOverflowLists()},1000);
+document.querySelectorAll('[data-go]').forEach(button=>button.onclick=()=>show(button.dataset.go));$('previous').onclick=()=>moveScreen(-1);$('next').onclick=()=>moveScreen(1);$('pause').onclick=()=>setPaused(!paused);$('controlToggle').onclick=()=>toggleControlPanel();$('controlClose').onclick=()=>toggleControlPanel(false);$('tvPageSelect').onchange=event=>show(event.target.value);$('tvBrightness').oninput=event=>setMapBrightness(event.target.value,true);$('tvCycle').oninput=event=>setCycleSeconds(event.target.value,true);$('refreshNow').onclick=()=>refresh(true);$('controlReset').onclick=resetLocalControls;$('fullscreen').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();document.addEventListener('keydown',handleSamsungRemote,true);document.addEventListener('keyup',handleSamsungRemote,true);document.addEventListener('click',event=>{if(!$('tvControlPanel')?.contains(event.target))setTimeout(restoreTvFocus,0)});document.addEventListener('visibilitychange',()=>{if(!document.hidden){registerSamsungRemoteKeys();restoreTvFocus();refresh();refreshTvPresence();if(cameraScreens.includes(screen))refreshCameras();if(screen===5)refreshTraffic('adsb');if(screen===6)refreshTraffic('ais')}});document.querySelectorAll('.app-map-host iframe').forEach(bindFrameRemoteControls);window.addEventListener('resize',redraw);window.addEventListener('focus',restoreTvFocus);window.addEventListener('pageshow',()=>{registerSamsungRemoteKeys();restoreTvFocus()});registerSamsungRemoteKeys();restoreTvFocus();syncPageOptions();setMapBrightness(tvPreferences.mapBrightness??125);setCycleSeconds(tvPreferences.cycleSeconds??25);clock();setInterval(clock,document.documentElement.dataset.lowPower==='true'?15000:1000);refresh();refreshTvPresence();setInterval(refreshTvPresence,60000);setInterval(()=>refreshCameras(),60000);setInterval(()=>{if(screen===5)refreshTraffic('adsb');if(screen===6)refreshTraffic('ais')},60000);setInterval(()=>{if(!tvUrgentFindings.length)return;tvUrgentRotationIndex+=1;drawTvUrgentFindings()},12000);setInterval(()=>{if(document.hidden||screen!==2)return;todayMarkerPulse+=.55;redraw()},500);setInterval(()=>{if(document.hidden)return;scrollIntelligenceAlerts();scrollTvOverflowLists()},1000);
 
 const renderEtnaDisplayBase=renderEtnaDisplay
 renderEtnaDisplay=function(e){

@@ -232,3 +232,24 @@ def test_reviewed_reference_loader_only_uses_individual_confirmed_crops(monkeypa
     refs = security._reviewed_parking_references("parking", {"golf"})
     assert len(refs["golf"]) == 2
     assert read == ["recent", "other-angle"]
+
+
+def test_two_parking_crops_match_different_human_references_without_using_the_gate_as_identity():
+    from io import BytesIO
+
+    from PIL import Image, ImageDraw
+
+    def crop(shape, tone=200):
+        image = Image.new("L", (160, 72), 33)
+        draw = ImageDraw.Draw(image)
+        draw.rectangle(shape, fill=tone)
+        encoded = BytesIO()
+        image.save(encoded, format="PNG")
+        return encoded.getvalue()
+
+    golf = crop((18, 12, 62, 58))
+    corsa = crop((88, 8, 145, 61))
+    query = {0: crop((19, 13, 63, 59), 165), 1: crop((87, 9, 144, 62), 172)}
+    assert security._parking_crop_repeats(query, {"golf": [golf], "corsa": [corsa]}, set()) == {0: "golf", 1: "corsa"}
+    assert security._parking_crop_repeats({0: query[0], 1: query[0]}, {"golf": [golf], "corsa": [corsa]}, {"golf"}) == {}
+    assert security._parking_crop_repeats(query, {"golf": [golf]}, {"golf"}) == {}

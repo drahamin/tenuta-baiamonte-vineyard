@@ -1,0 +1,254 @@
+"""Small, read-only presence projection for the internal estate TV."""
+
+from __future__ import annotations
+
+import base64
+from datetime import datetime, time, timedelta, timezone
+from functools import lru_cache
+from io import BytesIO
+import ipaddress
+import re
+import threading
+from time import monotonic
+from urllib.error import URLError
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+from zoneinfo import ZoneInfo
+
+from PIL import Image, ImageOps
+
+from ..access import people_profiles
+from ..db import fetch_all
+from ..ha_auth import home_assistant_token
+from ..intelligence import (
+    cached_home_assistant_directory, current_home_assistant_presence, home_assistant_local_only_user_ids, home_assistant_people,
+)
+from ..service import estate_id
+from .people_presence import TIMESHEET_PRESENCE_SPECS
+
+ROME = ZoneInfo("Europe/Rome")
+LAN = tuple(ipaddress.ip_network(block) for block in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"))
+PERSON_ID = re.compile(r"person\.[a-z0-9_]+")
+PORTRAIT_PATH = re.compile(
+    r"(?:/api/image/serve/[a-f0-9]{32}/[0-9]{1,4}x[0-9]{1,4}"
+    r"|/local/(?:[\w-]+/)*[\w-]+\.(?:jpe?g|png|webp))", re.IGNORECASE,
+)
+CONFIGURED_TRACKERS = {
+    entities[0]: tuple(entity for entity in entities[1:] if entity.startswith("device_tracker."))
+    for _, _, entities in TIMESHEET_PRESENCE_SPECS
+}
+LOCATION_RECENT = timedelta(hours=2)
+CAMERA_RECENT = timedelta(minutes=25)
+PARKING_RECENT = timedelta(minutes=45)
+GATE_RECENT = timedelta(minutes=90)
+CACHE_SECONDS = 45
+_cache_lock = threading.Lock()
+_cached_payload = (0.0, None)
+
+
+def _internal_address(value: str) -> bool:
+    try:
+        address = ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    address = getattr(address, "ipv4_mapped", None) or address
+    return address.is_loopback or any(address in block for block in LAN)
+
+
+def internal_presence_request(request) -> bool:
+    """A display ID selects a page set and is never proof of access."""
+    if any(header in request.headers for header in (
+        "cf-connecting-ip", "cf-access-jwt-assertion", "forwarded", "x-forwarded-for",
+        "x-forwarded-host", "x-real-ip",
+    )):
+        return False
+    host = request.url.hostname or ""
+    local_host = host == "localhost" or host.endswith(".local") or _internal_address(host)
+    return bool(local_host and request.client and _internal_address(request.client.host))
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+@lru_cache(maxsize=48)
+def _portrait(path: str, hour: int) -> str | None:
+    """Use only assigned HA pictures, resized once, without proxying arbitrary URLs."""
+    if not PORTRAIT_PATH.fullmatch(path) or not (token := home_assistant_token()):
+        return None
+    try:
+        request = Request("http://supervisor/core" + path, headers={"Authorization": f"Bearer {token}"})
+        with build_opener(_NoRedirect()).open(request, timeout=0.8) as response:
+            image = response.read(768 * 1024 + 1)
+        if len(image) > 768 * 1024:
+            return None
+        with Image.open(BytesIO(image)) as picture:
+            if picture.width * picture.height > 4_000_000:
+                return None
+            avatar = ImageOps.fit(ImageOps.exif_transpose(picture).convert("RGB"), (96, 96), Image.Resampling.LANCZOS)
+            output = BytesIO()
+            avatar.save(output, format="JPEG", quality=82)
+        return "data:image/jpeg;base64," + base64.b64encode(output.getvalue()).decode("ascii")
+    except (ValueError, OSError, URLError, Image.DecompressionBombError):
+        return None
+
+
+def _utc(value) -> datetime | None:
+    if not isinstance(value, datetime):
+        try:
+            value = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+
+def _presence_rows(now: datetime) -> tuple[list[dict], list[dict]]:
+    local_day_start = datetime.combine(now.astimezone(ROME).date(), time.min, tzinfo=ROME)
+    start = (local_day_start.astimezone(timezone.utc) - GATE_RECENT).replace(tzinfo=None)
+    params = (estate_id(), start, now.replace(tzinfo=None))
+    people = fetch_all(
+        "SELECT person_entity,observed_at,observation_zone FROM worker_person_observations "
+        "WHERE estate_id=%s AND observed_at BETWEEN %s AND %s AND person_entity IS NOT NULL "
+        "AND (source_kind='eufy_familiar_person' OR review_status='confirmed') AND review_status<>'rejected' ORDER BY observed_at DESC LIMIT 160",
+        params,
+    )
+    cars = fetch_all(
+        "SELECT k.person_entity,k.person_name,k.id AS vehicle_id,k.vehicle_make,k.vehicle_model,"
+        "m.observed_at,m.movement_state,m.observation_zone FROM estate_vehicle_movements m "
+        "JOIN estate_known_vehicles k ON k.estate_id=m.estate_id AND k.id=m.known_vehicle_id AND k.active=1 "
+        "WHERE m.estate_id=%s AND m.observed_at BETWEEN %s AND %s AND k.person_entity IS NOT NULL "
+        "AND m.movement_state IN ('entry','exit','parked') AND (m.review_status='confirmed' OR "
+        "(m.review_status='unreviewed' AND m.movement_state='parked' "
+        "AND m.edge_event_types LIKE '%%identity_source:reviewed_vehicle_reference%%')) "
+        "ORDER BY m.observed_at DESC,(m.movement_state='exit') DESC LIMIT 240",
+        params,
+    )
+    return people, cars
+
+
+def project_presence(now: datetime, profiles: dict, states: dict, people: list[dict], cars: list[dict]) -> list[dict]:
+    day = now.astimezone(ROME).date()
+    latest_people = {}
+    for row in people:
+        observed = _utc(row.get("observed_at"))
+        if observed and observed <= now:
+            entity = row.get("person_entity")
+            prior = latest_people.get(entity)
+            if not prior or observed > prior[0]:
+                latest_people[entity] = (observed, row)
+
+    latest_cars = {}
+    today_cars = {}
+    for row in cars:
+        observed = _utc(row.get("observed_at"))
+        if not observed or observed > now:
+            continue
+        movement, zone = row.get("movement_state"), row.get("observation_zone")
+        if movement in {"entry", "exit"} and zone not in {"front_gate", "rear_gate"}:
+            continue
+        key = (row.get("person_entity"), row.get("vehicle_id"))
+        rank = (observed, movement == "exit")
+        if key not in latest_cars or rank > latest_cars[key][0]:
+            latest_cars[key] = (rank, row)
+        if observed.astimezone(ROME).date() == day:
+            if key[0] not in today_cars or rank > (today_cars[key[0]][0], today_cars[key[0]][1]["movement_state"] == "exit"):
+                today_cars[key[0]] = (observed, row)
+
+    active_cars = {}
+    for (entity, _), ((observed, _exit), row) in latest_cars.items():
+        movement = row["movement_state"]
+        limit = GATE_RECENT if movement == "entry" else PARKING_RECENT
+        prior = active_cars.get(entity)
+        if movement != "exit" and now - observed <= limit and (not prior or observed > prior[0]):
+            active_cars[entity] = (observed, row)
+
+    # Only established estate identities or HA Persons with an assigned tracker.
+    candidates = set(profiles) | set(latest_people) | {entity for entity, _ in latest_cars}
+    candidates.update(entity for entity, state in states.items() if (state.get("attributes") or {}).get("source"))
+    rows = []
+    for entity in candidates:
+        if not PERSON_ID.fullmatch(str(entity or "")):
+            continue
+        profile = profiles.get(entity) or {}
+        state = states.get(entity) or {}
+        attrs = state.get("attributes") or {}
+        car = active_cars.get(entity) or today_cars.get(entity)
+        person = latest_people.get(entity)
+        source = str(attrs.get("source") or "")
+        tracker_ids = (source, *CONFIGURED_TRACKERS.get(entity, ()), *(attrs.get("device_trackers") or ()))
+        tracker = states.get(source) or {}
+        tracker_time = _utc(tracker.get("last_reported") or tracker.get("last_updated"))
+        location_state = state if tracker_time and timedelta(0) <= now - tracker_time <= LOCATION_RECENT else {}
+        if not current_home_assistant_presence(location_state):
+            for tracker_id in tracker_ids:
+                if not isinstance(tracker_id, str) or not tracker_id.startswith("device_tracker."):
+                    continue
+                candidate = states.get(tracker_id) or {}
+                checked = _utc(candidate.get("last_reported") or candidate.get("last_updated"))
+                if checked and timedelta(0) <= now - checked <= LOCATION_RECENT and current_home_assistant_presence(candidate):
+                    location_state = candidate
+                    break
+        location = current_home_assistant_presence(location_state)
+        changed = _utc(location_state.get("last_changed"))
+        name = str(profile.get("name") or attrs.get("friendly_name") or (car and car[1].get("person_name"))
+                   or entity.removeprefix("person.").replace("_", " ").title()).strip()
+        name = " ".join(name.split()[:2])[:44] or entity.removeprefix("person.").title()
+        recent_person = person and now - person[0] <= CAMERA_RECENT and (
+            location != "away" or (changed is not None and person[0] > changed)
+        )
+        if location == "on_site":
+            status, observed = "on_site", changed or now
+        elif recent_person and person[1].get("observation_zone") not in {"front_gate", "rear_gate", None, ""}:
+            status, observed = "recent_person", person[0]
+        elif entity in active_cars:
+            status, observed = "vehicle", active_cars[entity][0]
+        else:
+            earlier = [item for item in (person, today_cars.get(entity)) if item and item[0].astimezone(ROME).date() == day]
+            if not earlier:
+                continue
+            observed, evidence = max(earlier, key=lambda item: item[0])
+            status = (
+                "earlier_person" if "vehicle_id" not in evidence else
+                "earlier_exit" if evidence["movement_state"] == "exit" else "earlier_vehicle"
+            )
+        vehicle = ""
+        if car and status != "earlier_person" and (entity in active_cars or status.startswith("earlier")):
+            vehicle = " ".join(str(car[1].get(key) or "").strip() for key in ("vehicle_make", "vehicle_model")).strip()[:42]
+        rows.append({"name": name, "status": status, "at": observed.isoformat(), "vehicle": vehicle,
+                     "picture_path": attrs.get("entity_picture")})
+    rank = {"on_site": 0, "recent_person": 1, "vehicle": 2, "earlier_person": 3, "earlier_vehicle": 3, "earlier_exit": 3}
+    return sorted(rows, key=lambda row: (rank[row["status"]], -datetime.fromisoformat(row["at"]).timestamp(), row["name"]))
+
+
+def display_presence() -> dict:
+    global _cached_payload
+    with _cache_lock:
+        cached_at, cached = _cached_payload
+        if cached is not None and monotonic() - cached_at < CACHE_SECONDS:
+            return cached
+        now = datetime.now(timezone.utc)
+        profiles = {entity: profile for entity, profile in people_profiles().items() if isinstance(profile, dict)}
+        home_assistant_people()  # Refresh the shared snapshot. An expired fallback cannot count as live.
+        blocked = home_assistant_local_only_user_ids()
+        states = {entity: item for entity, item in cached_home_assistant_directory()["states"].items()
+                  if PERSON_ID.fullmatch(entity) or entity.startswith("device_tracker.")}
+        hidden = {entity for entity, item in states.items() if (item.get("attributes") or {}).get("user_id") in blocked}
+        hidden.update(entity for entity, profile in profiles.items() if profile.get("ha_user_id") in blocked)
+        people, cars = _presence_rows(now)
+        rows = project_presence(now, {key: value for key, value in profiles.items() if key not in hidden},
+                                {key: value for key, value in states.items() if key not in hidden},
+                                [row for row in people if row["person_entity"] not in hidden],
+                                [row for row in cars if row["person_entity"] not in hidden])
+        groups = {"current": [], "earlier": []}
+        counts = {"current": 0, "earlier": 0}
+        for row in rows:
+            group = "earlier" if row["status"].startswith("earlier") else "current"
+            counts[group] += 1
+            if len(groups[group]) == 5:
+                continue
+            path = row.pop("picture_path") or ""
+            row["avatar"] = _portrait(path, int(now.timestamp() // 3600)) if isinstance(path, str) and path else None
+            groups[group].append(row)
+        payload = {"checked_at": now.isoformat(), **groups, "counts": counts}
+        _cached_payload = (monotonic(), payload)
+        return payload
