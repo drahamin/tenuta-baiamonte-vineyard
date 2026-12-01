@@ -241,10 +241,11 @@ def _camera_row(camera: dict[str, Any], index: dict[str, dict[str, Any]]) -> dic
         }
     battery_low = _related_entity(index, "binary_sensor", base, "battery_low", device_key)
     connected = _related_entity(index, "binary_sensor", base, "connected", device_key)
-    sensors = {
-        key: (_related_entity(index, "sensor", base, suffix, device_key) or {}).get("state")
+    sensor_entities = {
+        key: _related_entity(index, "sensor", base, suffix, device_key) or {}
         for key, suffix in SENSOR_SUFFIXES.items()
     }
+    sensors = {key: value.get("state") for key, value in sensor_entities.items()}
     controls: dict[str, dict[str, Any]] = {}
     for key, suffix in CONTROL_SUFFIXES.items():
         related = _related_entity(index, "switch", base, suffix, device_key)
@@ -296,6 +297,7 @@ def _camera_row(camera: dict[str, Any], index: dict[str, dict[str, Any]]) -> dic
         "wifi": sensors["wifi"],
         "stream_status": sensors["stream"],
         "person_name": _recognized_person_name(sensors["person_name"]),
+        "person_name_at": sensor_entities["person_name"].get("last_updated"),
         "controls": controls,
         "event_image_available": event_image_available,
         "event_image_entity_id": (event_image or {}).get("entity_id"),
@@ -435,6 +437,7 @@ def sync_camera_security_events(payload: dict[str, Any]) -> dict[str, int]:
                     "wifi": camera.get("wifi"),
                     "edge_classification": event_type not in {"camera_unavailable", "battery_low"},
                     "person_name": camera.get("person_name") if event_type == "recognized person" else None,
+                    "person_name_at": camera.get("person_name_at") if event_type == "recognized person" else None,
                 }
                 cursor.execute(
                     "INSERT INTO camera_security_events "

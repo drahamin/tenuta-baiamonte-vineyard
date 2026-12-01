@@ -414,9 +414,11 @@ function renderTvPresence(payload){
     const initials=String(person.name||'').split(/\s+/).slice(0,2).map(word=>word.charAt(0)).join('').toUpperCase();
     const avatar=/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(person.avatar||'')
       ? `<img src="${person.avatar}" alt="" width="96" height="96">`:'';
-    const time=Date.parse(person.at), label=labels[person.status]||'Seen';
+    const time=Date.parse(person.at), label=person.eufy?'Eufy sighting':labels[person.status]||'Seen';
+    const sightings=Number(person.eufy_sightings)||0;
+    const count=sightings>0?`<span class="tv-presence-count" title="${sightings} Eufy sightings today">${sightings}</span>`:'';
     const detail=[label,person.vehicle,person.status!=='on_site'&&Number.isFinite(time)?timeFormat.format(time):''].filter(Boolean).join(' · ');
-    return `<div class="tv-presence-person" title="${esc(person.name+' · '+detail)}"><span class="tv-presence-avatar" aria-hidden="true">${esc(initials)}${avatar}</span><span><b>${esc(person.name)}</b><small>${esc(detail)}</small></span></div>`;
+    return `<div class="tv-presence-person" title="${esc(person.name+' · '+detail)}"><span class="tv-presence-portrait"><span class="tv-presence-avatar" aria-hidden="true">${esc(initials)}${avatar}</span>${count}</span><span><b>${esc(person.name)}</b><small>${esc(detail)}</small></span></div>`;
   }).join('')+(total>rows.length?`<span class="tv-presence-more">+${total-rows.length}</span>`:'');
   const current=payload.current||[],earlier=payload.earlier||[];
   const now=current.length?badges(current,payload.counts?.current):'<span class="tv-presence-empty">No current presence reported</span>';

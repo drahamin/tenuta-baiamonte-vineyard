@@ -589,3 +589,10 @@ header{height:10vh;min-height:72px}main{height:81vh;padding-left:3.2vw;padding-r
   .tv-presence,.tv-presence-people{flex-wrap:wrap}
   .tv-presence-group{max-width:100%}
 }
+
+.tv-presence-portrait{position:relative;flex:none}
+.tv-presence-count{
+  position:absolute;right:-.18em;bottom:-.08em;min-width:1.25em;padding:0 .18em;text-align:center;
+  border-radius:999px;border:1px solid var(--panel);background:var(--gold);color:#17130d;
+  font-size:clamp(8px,.52vw,20px);font-weight:850;line-height:1.2
+}

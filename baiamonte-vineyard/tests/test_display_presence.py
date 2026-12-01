@@ -63,3 +63,35 @@ def test_tv_presence_endpoint_only_serves_private_direct_requests(monkeypatch):
     assert private.get("/api/estate-presence", headers={"Host": "public.example.org"}).status_code == 404
     external = TestClient(display_server.display_app, base_url="http://192.168.0.10:8101", client=("198.51.100.8", 3030))
     assert external.get("/api/estate-presence?device=office-samsung").status_code == 404
+
+
+def test_eufy_only_counts_linked_sightings_and_combines_overlapping_sources():
+    from app.domains.display_presence import _named_eufy_sightings
+
+    event_time = NOW - timedelta(minutes=8)
+    roster = [{"person_entity": "person.vincenzo", "name": "Vincenzo (part-time)"}]
+    events = [
+        {"camera_entity_id": "camera.kitchen", "camera_name": "Kitchen", "detected_at": event_time,
+         "metadata": '{"person_name":"Vincenzo","person_name_at":"2026-12-01T12:52:44Z"}'},
+        {"camera_entity_id": "camera.kitchen", "camera_name": "Kitchen", "detected_at": event_time,
+         "metadata": '{"person_name":"Vincenzo","person_name_at":"2026-12-01T12:10:00Z"}'},
+        {"camera_entity_id": "camera.kitchen", "camera_name": "Kitchen", "detected_at": event_time,
+         "metadata": '{"person_name":"Stranger12","person_name_at":"2026-12-01T12:52:44Z"}'},
+    ]
+    edge = _named_eufy_sightings(NOW, {}, roster, events)
+    assert len(edge) == 1
+    same_event = {**edge[0], "observed_at": event_time + timedelta(seconds=20), "source_kind": "eufy_familiar_person"}
+    another = {**edge[0], "observed_at": event_time + timedelta(minutes=4)}
+    rows = project_presence(NOW, {"person.vincenzo": roster[0]}, {}, [*edge, same_event, another], [])
+    assert [(row["name"], row["status"], row["eufy_sightings"], row["eufy"]) for row in rows] == [
+        ("Vincenzo", "recent_person", 2, True)
+    ]
+
+
+def test_tv_presence_accepts_the_existing_private_vpn_relay_only(monkeypatch):
+    monkeypatch.setattr(display_server, "display_presence", lambda: {"current": []})
+    client = TestClient(display_server.display_app, base_url="http://ha.dashboard.baiamonte:8101", client=("100.96.1.50", 3030))
+    assert client.get("/api/estate-presence").status_code == 200
+    assert client.get("/api/estate-presence", headers={"CF-Connecting-IP": "198.51.100.10"}).status_code == 404
+    other = TestClient(display_server.display_app, base_url="http://ha.dashboard.baiamonte:8101", client=("100.96.1.51", 3030))
+    assert other.get("/api/estate-presence").status_code == 404
