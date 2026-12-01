@@ -622,21 +622,86 @@ def _parking_vehicle_crops(image: bytes, rows: list[dict[str, Any]]) -> dict[int
     return crops
 
 
-def _read_parking_appearances(crops: dict[int, bytes]) -> dict[int, dict[str, Any]]:
+def _reviewed_parking_references(camera: str, known_ids: set[str]) -> dict[str, list[bytes]]:
+    """Read a small set of distinct, human-confirmed crops from the same camera."""
+    if not known_ids:
+        return {}
+    candidates = fetch_all(
+        "SELECT m.known_vehicle_id,m.evidence_id,m.front_direction "
+        "FROM estate_vehicle_movements m "
+        "JOIN worker_camera_evidence e ON e.estate_id=m.estate_id AND e.id=m.evidence_id "
+        "JOIN estate_known_vehicles k ON k.estate_id=m.estate_id AND k.id=m.known_vehicle_id AND k.active=1 "
+        "WHERE m.estate_id=%s AND m.camera_entity_id=%s AND m.review_status='confirmed' "
+        "AND m.reviewed_by IS NOT NULL AND m.reviewed_by NOT IN ('','automatic_known_vehicle') "
+        "AND e.camera_entity_id=m.camera_entity_id AND e.source_kind='security_vehicle_crop' "
+        "AND (e.legal_hold=1 OR e.retention_until>UTC_TIMESTAMP()) "
+        "ORDER BY m.observed_at DESC,m.id LIMIT 60",
+        (estate_id(), camera),
+    )
+    references: dict[str, list[bytes]] = {}
+    seen: set[str] = set()
+    directions: dict[str, set[str]] = {}
+    for prefer_variety in (True, False):
+        for item in candidates:
+            vehicle_id, evidence_id = str(item["known_vehicle_id"]), str(item["evidence_id"])
+            direction = str(item.get("front_direction") or "unclear")
+            views = references.get(vehicle_id, [])
+            if vehicle_id not in known_ids or evidence_id in seen or len(views) >= 2:
+                continue
+            if (not views and len(references) >= 4) or (prefer_variety and direction in directions.get(vehicle_id, set())):
+                continue
+            seen.add(evidence_id)
+            retained = read_camera_evidence(evidence_id)
+            if not retained:
+                continue
+            try:
+                with Image.open(io.BytesIO(retained[1])) as image:
+                    if image.width < 40 or image.height < 16:
+                        continue
+                    sample = image.convert("RGB")
+                    sample.thumbnail((512, 512), Image.Resampling.LANCZOS)
+                    output = io.BytesIO()
+                    sample.save(output, format="JPEG", quality=90)
+            except (ValueError, OSError):
+                continue
+            references.setdefault(vehicle_id, []).append(output.getvalue())
+            directions.setdefault(vehicle_id, set()).add(direction)
+    return references
+
+
+_REFERENCE_FEATURES = {"wheel design", "window outline", "lamp outline", "bumper detail", "grille detail",
+                       "mirror detail", "door trim", "roof fittings", "visible badge", "distinctive mark"}
+
+
+def _read_parking_appearances(
+    crops: dict[int, bytes], references: dict[str, list[bytes]],
+) -> dict[int, dict[str, Any]]:
     settings = get_settings()
     if not crops or not settings.openai_api_key:
         return {}
     from ..intelligence import _openai_json_request, _openai_response_body, _response_text, record_ai_usage
 
+    reference_ids = {f"R{index}": key for index, key in enumerate(references, start=1)}
     content = [{"type": "input_text", "text": (
-        "Read each numbered parking camera crop independently. Report the most prominent vehicle in that crop only. "
-        "When vehicles overlap and the target is unclear, return null details. Use visible features for make and model. "
-        "A light color and hatchback silhouette alone do not identify make or model. Do not read plates or infer ownership. "
+        "Compare each numbered parking crop with the human-reviewed images labeled R1, R2 and so on. "
+        "Multiple reviewed images with one label show the same vehicle. Match only a vehicle with at least two "
+        "distinguishing visual details visible in both the new crop and a reviewed image. A similar color, "
+        "hatchback shape, position, or size alone is insufficient. Return an unmatched crop when occluded, "
+        "unclear, or when more than one reference could fit. Do not match two crops to the same reviewed vehicle. "
+        "Do not identify people, use background or plate characters as identifiers, or guess a make/model. "
+        "For a crop without a reviewed match, report make/model only if visually supported by a badge or unique model detail. "
         "Return JSON only as {vehicles:[{index:integer,make:string|null,model:string|null,color:string|null,"
-        "vehicle_type:string|null,appearance_confidence:0..1}]}. Confidence describes the make, model and color together."
+        "vehicle_type:string|null,appearance_confidence:0..1,reference:string|null,reference_confidence:0..1,"
+        "reference_features:[string]}]}. "
+        f"Use only these feature labels: {', '.join(sorted(_REFERENCE_FEATURES))}. "
+        "Confidence for a reference means that the specific vehicles match."
     )}]
+    for label, vehicle_id in reference_ids.items():
+        for reference in references[vehicle_id]:
+            content.append({"type": "input_text", "text": f"Human-reviewed reference {label}"})
+            content.append({"type": "input_image", "image_url": f"data:image/jpeg;base64,{base64.b64encode(reference).decode('ascii')}", "detail": "high"})
     for index, crop in crops.items():
-        content.append({"type": "input_text", "text": f"Crop {index}"})
+        content.append({"type": "input_text", "text": f"New crop {index}"})
         content.append({"type": "input_image", "image_url": f"data:image/jpeg;base64,{base64.b64encode(crop).decode('ascii')}", "detail": "high"})
     body = _openai_response_body({
         "model": settings.openai_model,
@@ -651,8 +716,11 @@ def _read_parking_appearances(crops: dict[int, bytes]) -> dict[int, dict[str, An
         result = _openai_json_request(request, 35, "estate_vehicle_parking_appearance")
         record_ai_usage("estate_vehicle_parking_appearance", result)
         parsed = json.loads(_response_text(result) or "{}")
-        return {item["index"]: item for item in parsed.get("vehicles") or []
-                if isinstance(item, dict) and type(item.get("index")) is int and item["index"] in crops}
+        return {
+            item["index"]: {**item, "reference_id": reference_ids.get(str(item.get("reference") or ""))}
+            for item in parsed.get("vehicles") or []
+            if isinstance(item, dict) and type(item.get("index")) is int and item["index"] in crops
+        }
     except Exception:
         return {}
 
@@ -666,30 +734,55 @@ def _appearance_signature(make: Any, model: Any, color: Any) -> tuple[str, str, 
 
 def _suggest_parking_matches(
     rows: list[dict[str, Any]], appearances: dict[int, dict[str, Any]], known: list[dict[str, Any]],
+    reviewed_ids: set[str] | None = None,
 ) -> None:
-    proposals: dict[str, list[tuple[dict[str, Any], float]]] = {}
+    reviewed_ids = reviewed_ids or set()
+    known_by_id = {str(vehicle["id"]): vehicle for vehicle in known}
+    proposals: dict[str, list[tuple[dict[str, Any], float, bool]]] = {}
     exact_ids = {row.get("known_vehicle_id") for row in rows if row.get("_exact_plate_identity")}
     for index, row in enumerate(rows):
-        appearance = appearances.get(index)
-        if not appearance:
+        appearance = appearances.get(index) or {}
+        # The detector's guess is not independent vehicle identity evidence.
+        row["make"] = row["model"] = None
+        for key in ("color", "vehicle_type"):
+            row[key] = appearance.get(key) or row.get(key)
+        if row.get("_exact_plate_identity"):
+            vehicle = known_by_id.get(str(row.get("known_vehicle_id") or ""))
+            if vehicle:
+                row.update(make=vehicle.get("vehicle_make"), model=vehicle.get("vehicle_model"))
             continue
-        for key in ("make", "model", "color", "vehicle_type"):
-            row[key] = appearance.get(key)
+        if _review_plate_key(row.get("license_plate")) and _percent(row.get("plate_confidence")) >= 70:
+            continue
+
+        reference_id = str(appearance.get("reference_id") or "")
+        confidence = _percent(appearance.get("reference_confidence"))
+        features = appearance.get("reference_features")
+        distinct = {str(feature).casefold() for feature in features} & _REFERENCE_FEATURES if isinstance(features, list) else set()
+        if reference_id in reviewed_ids and reference_id in known_by_id and confidence >= 90 and len(distinct) >= 2:
+            if reference_id not in exact_ids:
+                proposals.setdefault(reference_id, []).append((row, confidence, True))
+            continue
+
+        if reviewed_ids:
+            continue
         confidence = _percent(appearance.get("appearance_confidence"))
-        signature = _appearance_signature(row["make"], row["model"], row["color"])
-        if not signature or confidence < 90 or row.get("_exact_plate_identity") or row.get("license_plate"):
+        signature = _appearance_signature(appearance.get("make"), appearance.get("model"), row.get("color"))
+        if not signature or confidence < 90:
             continue
-        matches = [vehicle for vehicle in known if signature == _appearance_signature(
+        matches = [str(vehicle["id"]) for vehicle in known if signature == _appearance_signature(
             vehicle.get("vehicle_make"), vehicle.get("vehicle_model"), vehicle.get("vehicle_color"),
         )]
-        if len(matches) == 1 and str(matches[0]["id"]) not in exact_ids:
-            proposals.setdefault(str(matches[0]["id"]), []).append((row, confidence))
+        if len(matches) == 1 and matches[0] not in exact_ids:
+            proposals.setdefault(matches[0], []).append((row, confidence, False))
 
     for vehicle_id, sightings in proposals.items():
-        if len(sightings) == 1:
-            row, confidence = sightings[0]
-            row["known_vehicle_id"] = vehicle_id
-            row["staff_match_confidence"] = confidence
+        if len(sightings) != 1:
+            continue
+        row, confidence, reviewed = sightings[0]
+        vehicle = known_by_id[vehicle_id]
+        row.update(known_vehicle_id=vehicle_id, staff_match_confidence=confidence,
+                   make=vehicle.get("vehicle_make"), model=vehicle.get("vehicle_model"),
+                   _reviewed_vehicle_reference=reviewed)
 
 
 def _resolve_exact_plate_identity(row: dict[str, Any], staff: list[dict[str, Any]], known: list[dict[str, Any]]) -> None:
@@ -776,8 +869,10 @@ def _save_analysis(
             row.update(license_plate=None, plate_pattern=None, plate_country=None, plate_confidence=0)
         _resolve_exact_plate_identity(row, list(candidates.values()), list(known_candidates.values()))
     crops = _parking_vehicle_crops(image, rows) if parking else {}
-    if crops:
-        _suggest_parking_matches(rows, _read_parking_appearances(dict(list(crops.items())[:6])), list(known_candidates.values()))
+    if parking:
+        references = _reviewed_parking_references(camera, set(known_candidates)) if crops else {}
+        appearances = _read_parking_appearances(dict(list(crops.items())[:6]), references)
+        _suggest_parking_matches(rows, appearances, list(known_candidates.values()), set(references))
     crop_evidence = {
         index: archive_camera_frame(
             crop, content_type="image/jpeg", camera_entity_id=camera, observation_zone=zone,
@@ -867,6 +962,9 @@ def _save_analysis(
                     )
                     plate_updates += int(cursor.rowcount > 0)
                 continue
+            event_types = list((trigger or {}).get("event_types") or [])
+            if row.get("_reviewed_vehicle_reference"):
+                event_types.append("identity_source:reviewed_vehicle_reference")
             cursor.execute(
                 "INSERT IGNORE INTO estate_vehicle_movements "
                 "(id,estate_id,source_key,camera_entity_id,camera_name,observation_zone,observed_at,movement_state,front_direction,vehicle_index,"
@@ -887,7 +985,7 @@ def _save_analysis(
                     bool(row.get("_exact_plate_identity") and (known_vehicle or {}).get("flagged")),
                     str((known_vehicle or {}).get("flag_reason") or "")[:500] or None if row.get("_exact_plate_identity") else None,
                     confidence_pct,
-                    json.dumps(list((trigger or {}).get("event_types") or [])), crop_evidence.get(index) or evidence_id, str(outcome.get("model") or "")[:120] or None,
+                    json.dumps(event_types), crop_evidence.get(index) or evidence_id, str(outcome.get("model") or "")[:120] or None,
                     review_status, "automatic_known_vehicle" if review_status == "confirmed" else None,
                     observed_at if review_status == "confirmed" else None,
                 ),

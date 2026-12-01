@@ -1,3 +1,8 @@
+## 1.11.160
+
+- Compare new parking sightings against human-confirmed vehicle crops from the same camera.
+- Keep uncertain vehicles unidentified and preserve the priority of readable plates.
+
 ## 1.11.159
 
 - Serve the last good TV data while one background refresh runs and display the snapshot timestamp.

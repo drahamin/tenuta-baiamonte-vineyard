@@ -176,3 +176,59 @@ def test_vehicle_only_review_links_car_without_changing_its_registered_plate(mon
     assert cursor.writes[0][1][:3] == ("exit", None, True)
     assert cursor.writes[1][1][0] is None
     assert len(cursor.writes) == 2
+
+
+def test_parking_uses_confirmed_reference_instead_of_changing_model_labels():
+    known = [
+        {"id": "golf", "vehicle_make": "Volkswagen", "vehicle_model": "Golf", "vehicle_color": "silver"},
+        {"id": "corsa", "vehicle_make": "Opel", "vehicle_model": "Corsa", "vehicle_color": "silver"},
+    ]
+    golf = {"make": "Audi", "model": "A3", "color": "silver", "reference_id": "golf",
+            "reference_confidence": .95, "reference_features": ["wheel design", "window outline"]}
+    corsa = {"color": "silver", "reference_id": "corsa", "reference_confidence": .93,
+             "reference_features": ["lamp outline", "door trim"]}
+    unknown = {"make": "Honda", "model": "Jazz", "color": "silver", "appearance_confidence": .99}
+    rows = [{}, {}, {"make": "Skoda", "model": "Fabia"}]
+    security._suggest_parking_matches(rows, {0: golf, 1: corsa, 2: unknown}, known, {"golf", "corsa"})
+    assert [row.get("known_vehicle_id") for row in rows] == ["golf", "corsa", None]
+    assert [row["model"] for row in rows] == ["Golf", "Corsa", None]
+    assert rows[0]["_reviewed_vehicle_reference"]
+
+    ambiguous = [{}, {}, {"license_plate": "AA123BB", "plate_confidence": .85}]
+    security._suggest_parking_matches(ambiguous, {0: golf, 1: golf, 2: corsa}, known, {"golf", "corsa"})
+    assert all(not row.get("known_vehicle_id") for row in ambiguous)
+
+    weak = [{}]
+    security._suggest_parking_matches(
+        weak, {0: {**golf, "reference_features": ["wheel design", "wheel design", "silver color"]}},
+        known, {"golf", "corsa"},
+    )
+    assert not weak[0].get("known_vehicle_id")
+
+
+def test_reviewed_reference_loader_only_uses_individual_confirmed_crops(monkeypatch):
+    import io
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 32), "silver").save(buf, format="JPEG")
+    candidates = [
+        {"known_vehicle_id": "golf", "evidence_id": "recent", "front_direction": "right"},
+        {"known_vehicle_id": "golf", "evidence_id": "similar", "front_direction": "right"},
+        {"known_vehicle_id": "golf", "evidence_id": "other-angle", "front_direction": "left"},
+    ]
+    read = []
+
+    def fetch(query, params):
+        assert "m.review_status='confirmed'" in query
+        assert "automatic_known_vehicle" in query
+        assert "e.source_kind='security_vehicle_crop'" in query
+        assert params == ("estate", "parking")
+        return candidates
+
+    monkeypatch.setattr(security, "estate_id", lambda: "estate")
+    monkeypatch.setattr(security, "fetch_all", fetch)
+    monkeypatch.setattr(security, "read_camera_evidence", lambda eid: (read.append(eid), buf.getvalue()))
+    refs = security._reviewed_parking_references("parking", {"golf"})
+    assert len(refs["golf"]) == 2
+    assert read == ["recent", "other-angle"]
