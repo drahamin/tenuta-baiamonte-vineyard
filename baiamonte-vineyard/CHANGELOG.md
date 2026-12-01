@@ -1,3 +1,8 @@
+## 1.11.164
+
+- Show the TV estate presence card on the authenticated GUI Today page.
+- Include recent Garage and BBQ Eufy person activity with or without a familiar-person name, and suppress dismissed signals.
+
 ## 1.11.163
 
 - Include linked Eufy person events and show distinct daily sightings beside each TV presence portrait.

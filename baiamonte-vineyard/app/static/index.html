@@ -29,6 +29,7 @@
   <link rel="stylesheet" href="assets/assets/bottling.css?v=__ASSET_VERSION__">
   <link rel="stylesheet" href="assets/assets/cameras.css?v=__ASSET_VERSION__">
   <link rel="stylesheet" href="assets/assets/security.css?v=__ASSET_VERSION__">
+  <link rel="stylesheet" href="assets/assets/today-presence.css?v=__ASSET_VERSION__">
   <style>.etna-hero.erupting .etna-siren{display:grid;animation:etnaSiren 1.8s ease-in-out infinite}#projectGroups,#googleCalendarEvents{max-height:min(34rem,60vh);overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding-right:4px}#issueList{max-height:min(38rem,65vh);overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}</style>
   <style>
     .tabs [data-nav-row]{display:none!important}
@@ -226,6 +227,11 @@
       </div>
       <div id="dataStatus" class="data-status" hidden></div>
       <section id="urgentFocus" class="urgent-focus" aria-live="polite" hidden></section>
+
+      <section id="todayPresence" class="panel today-presence" aria-labelledby="todayPresenceTitle" hidden>
+        <div class="chart-heading"><h3 id="todayPresenceTitle">At Baiamonte</h3><small id="todayPresenceStatus" role="status"></small></div>
+        <div id="todayPresencePeople"></div>
+      </section>
 
       <article id="vineyardStage" class="panel vineyard-stage-card">
         <div class="vineyard-stage-heading"><div><p class="eyebrow dark">VINEYARD YEAR · CURRENT STAGE</p><h3 id="vineyardStageName">Checking the season…</h3><p id="vineyardStageSummary">Matching today's priorities to recorded vineyard activity.</p></div><div class="vineyard-stage-next"><span>NEXT STAGE</span><strong id="vineyardNextStage">—</strong><small id="vineyardStageBasis">Recorded work + vineyard calendar</small></div></div>
@@ -1655,6 +1661,8 @@
 <script defer src="assets/assets/fertilization.js?v=__ASSET_VERSION__"></script>
 <script defer src="assets/assets/cameras.js?v=__ASSET_VERSION__"></script>
 <script defer src="assets/assets/utilities.js?v=__ASSET_VERSION__"></script>
+<script defer src="assets/assets/estate-presence.js?v=__ASSET_VERSION__"></script>
+<script defer src="assets/assets/today-presence.js?v=__ASSET_VERSION__"></script>
 <script defer src="assets/assets/performance.js?v=__ASSET_VERSION__"></script>
   <script defer src="assets/bootstrap.js?v=__ASSET_VERSION__"></script>
 </body>

@@ -1,0 +1,26 @@
+function estatePresenceMarkup(payload,prefix){
+  const labels={on_site:'On site',recent_person:'Seen on estate',vehicle:'Car on site',
+    earlier_person:'Seen',earlier_vehicle:'Car seen',earlier_exit:'Car left'};
+  const esc=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  const timeFormat=new Intl.DateTimeFormat([], {hour:'2-digit',minute:'2-digit',timeZone:'Europe/Rome'});
+  const badges=(rows,total)=>rows.map(person=>{
+    const initials=String(person.name||'').split(/\s+/).slice(0,2).map(word=>word.charAt(0)).join('').toUpperCase();
+    const avatar=/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(person.avatar||'')
+      ? `<img src="${person.avatar}" alt="" width="96" height="96">`:'';
+    const time=Date.parse(person.at), label=person.eufy?'Eufy sighting':labels[person.status]||'Seen';
+    const sightings=Number(person.eufy_sightings)||0;
+    const count=sightings>0?`<span class="${prefix}-presence-count" title="${sightings} Eufy sightings today">${sightings}</span>`:'';
+    const detail=[label,person.vehicle,person.status!=='on_site'&&Number.isFinite(time)?timeFormat.format(time):''].filter(Boolean).join(' · ');
+    return `<div class="${prefix}-presence-person" title="${esc(person.name+' · '+detail)}"><span class="${prefix}-presence-portrait"><span class="${prefix}-presence-avatar" aria-hidden="true">${esc(initials)}${avatar}</span>${count}</span><span><b>${esc(person.name)}</b><small>${esc(detail)}</small></span></div>`;
+  }).join('')+(total>rows.length?`<span class="${prefix}-presence-more">+${total-rows.length}</span>`:'');
+  const current=payload.current||[],earlier=payload.earlier||[];
+  const now=current.length?badges(current,payload.counts?.current):`<span class="${prefix}-presence-empty">No current presence reported</span>`;
+  const history=earlier.length?`<div class="${prefix}-presence-group ${prefix}-presence-earlier"><span>Earlier today</span><div>${badges(earlier,payload.counts?.earlier)}</div></div>`:'';
+  const cameraActivity=(payload.camera_activity||[]).map(item=>{
+    const time=Date.parse(item.at);
+    return `<small>${esc(item.name)}${Number.isFinite(time)?' · '+timeFormat.format(time):''}</small>`;
+  }).join('');
+  const areas=cameraActivity
+    ? `<div class="${prefix}-presence-group ${prefix}-presence-camera"><span>Person detected by Eufy</span><div>${cameraActivity}</div></div>`:'';
+  return `<div class="${prefix}-presence-group ${prefix}-presence-current"><span>Latest activity</span><div>${now}</div></div>${history}${areas}`;
+}

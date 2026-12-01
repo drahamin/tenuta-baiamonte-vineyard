@@ -1,0 +1,18 @@
+.today-presence[hidden]{display:none}
+.today-presence .chart-heading{align-items:baseline;gap:8px;margin-bottom:10px}
+#todayPresenceStatus{color:var(--muted);font-size:.75rem}
+#todayPresencePeople{display:flex;flex-wrap:wrap;gap:12px 20px}
+.today-presence-group{display:flex;flex:1 1 18rem;flex-direction:column;gap:8px;min-width:0}
+.today-presence-group>span{color:var(--muted);font-size:.75rem;font-weight:750}
+.today-presence-group>div{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.today-presence-person{display:flex;align-items:center;gap:10px;min-width:0;max-width:100%}
+.today-presence-person>span:last-child{min-width:0}
+.today-presence-person b,.today-presence-person small{display:block;overflow-wrap:anywhere}
+.today-presence-person b{font-size:.875rem}
+.today-presence-person small,.today-presence-empty,.today-presence-more{color:var(--muted);font-size:.75rem}
+.today-presence-portrait{position:relative;flex:none}
+.today-presence-avatar{position:relative;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;overflow:hidden;border:1px solid var(--green);background:#294137;color:#f4efe2;font-size:.75rem;font-weight:800}
+.today-presence-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.today-presence-earlier .today-presence-avatar{border-color:var(--line);background:#4b4032}
+.today-presence-count{position:absolute;right:-.25em;bottom:-.05em;min-width:1.3em;padding:0 .2em;text-align:center;border-radius:999px;border:1px solid var(--paper);background:var(--gold);color:#17130d;font-size:.65rem;font-weight:850;line-height:1.25}
+.today-presence-camera small{color:var(--muted);font-size:.75rem}

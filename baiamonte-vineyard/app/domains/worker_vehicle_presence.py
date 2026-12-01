@@ -79,7 +79,7 @@ def _camera_zone(entity_id: str, name: str = "") -> str:
         return "vineyard"
     if any(term in value for term in ("cellar", "palmento", "cantina")):
         return "cellar"
-    if any(term in value for term in ("kitchen", "house", "office", "building")):
+    if any(term in value for term in ("kitchen", "house", "office", "building", "garage", "bbq", "barbecue")):
         return "buildings"
     return "estate"
 
