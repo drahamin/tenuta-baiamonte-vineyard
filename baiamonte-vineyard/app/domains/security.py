@@ -30,6 +30,7 @@ from .worker_vehicle_presence import _camera_zone, _tracked_profiles
 
 ROME = ZoneInfo("Europe/Rome")
 router = APIRouter(prefix="/api/v1/admin/security", tags=["estate security"])
+PARKING_REFERENCE_MAX_AGE = timedelta(days=14)
 GATE_ROLES = {"entry_exit", "doorbell"}
 SOURCE_ROLES = GATE_ROLES | {"parking", "perimeter", "supporting"}
 DIRECTION_RULES = {"none", "front_right_entry", "front_left_entry", "toward_entry", "away_entry"}
@@ -628,10 +629,8 @@ def _reviewed_parking_references(camera: str, known_ids: set[str], observed_at: 
     bounds = ""
     params = (estate_id(), camera)
     if observed_at is not None:
-        day = observed_at.replace(tzinfo=timezone.utc).astimezone(ROME).date()
-        start, _ = _day_bounds(day)
         bounds = "AND m.movement_state='parked' AND m.observed_at BETWEEN %s AND %s "
-        params += (start, observed_at)
+        params += (observed_at - PARKING_REFERENCE_MAX_AGE, observed_at)
     candidates = fetch_all(
         "SELECT m.known_vehicle_id,m.evidence_id,m.front_direction "
         "FROM estate_vehicle_movements m "
@@ -842,10 +841,9 @@ def _suggest_parking_matches(
                    _reviewed_vehicle_reference=reviewed)
 
 
-def _parking_reviewed_today(cursor, camera: str, observed_at: datetime) -> set[str]:
-    """A manually confirmed sighting anchors repeat matches for this camera and local day."""
-    local_day = observed_at.replace(tzinfo=timezone.utc).astimezone(ROME).date()
-    start, _ = _day_bounds(local_day)
+def _recent_parking_reviews(cursor, camera: str, observed_at: datetime) -> set[str]:
+    """Check that the recent same-camera reference is still confirmed."""
+    start = observed_at - PARKING_REFERENCE_MAX_AGE
     cursor.execute(
         "SELECT DISTINCT known_vehicle_id FROM estate_vehicle_movements "
         "WHERE estate_id=%s AND camera_entity_id=%s AND observed_at BETWEEN %s AND %s "
@@ -946,18 +944,18 @@ def _save_analysis(
     crops = _parking_vehicle_crops(image, rows) if parking else {}
     if parking:
         known_ids = set(known_candidates)
-        today_references = _reviewed_parking_references(camera, known_ids, observed_at) if crops else {}
+        recent_references = _reviewed_parking_references(camera, known_ids, observed_at) if crops else {}
         gate_arrivals = {str(item["known_vehicle_id"]) for item in _verified_gate_arrivals(observed_at)} if crops else set()
         repeats = _parking_crop_repeats({
             index: crop for index, crop in crops.items() if rows[index].get("movement_state") == "parked"
             and not rows[index].get("_exact_plate_identity") and not (
                 _review_plate_key(rows[index].get("license_plate")) and _percent(rows[index].get("plate_confidence")) >= 70
             )
-        }, today_references, gate_arrivals)
+        }, recent_references, gate_arrivals)
         remaining = {index: crop for index, crop in crops.items() if index not in repeats}
         references = {}
         if remaining:
-            references = today_references if len(today_references) >= 2 else _reviewed_parking_references(camera, known_ids)
+            references = recent_references if len(recent_references) >= 2 else _reviewed_parking_references(camera, known_ids)
             references = dict(sorted(references.items(), key=lambda item: item[0] not in gate_arrivals))
         appearances = _read_parking_appearances(dict(list(remaining.items())[:6]), references)
         _suggest_parking_matches(rows, appearances, list(known_candidates.values()), set(references), repeats)
@@ -975,7 +973,7 @@ def _save_analysis(
             "DELETE FROM estate_vehicle_plate_reads WHERE estate_id=%s AND observed_at<DATE_SUB(UTC_TIMESTAMP(),INTERVAL 180 DAY)",
             (estate_id(),),
         )
-        parking_reviewed_today = _parking_reviewed_today(cursor, camera, observed_at) if parking else set()
+        reviewed_parking_ids = _recent_parking_reviews(cursor, camera, observed_at) if parking else set()
         for index, row in enumerate(rows):
             movement = str(row.get("movement_state") or "unknown").casefold()
             movement = movement if movement in MOVEMENTS else "unknown"
@@ -1003,7 +1001,7 @@ def _save_analysis(
             reviewer = "automatic_known_vehicle" if review_status == "confirmed" else None
             if (
                 parking and movement == "parked" and index in crop_evidence and crop_evidence[index]
-                and row.get("_parking_crop_repeat") and known_vehicle_id in parking_reviewed_today
+                and row.get("_parking_crop_repeat") and known_vehicle_id in reviewed_parking_ids
                 and known_vehicle and not known_vehicle.get("flagged")
             ):
                 review_status, reviewer = "confirmed", "automatic_parking_repeat"
