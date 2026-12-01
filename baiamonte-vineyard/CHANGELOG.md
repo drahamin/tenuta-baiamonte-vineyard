@@ -1,3 +1,10 @@
+## 1.11.162
+
+- Add a compact estate presence panel to the internal TV Today page, with profile photos, vehicle evidence and earlier sightings.
+- Resolve stable parked-car repeats from individually reviewed crops and use verified gate arrivals as corroboration.
+- Keep weak scheduled stills out of the Security review queue.
+- Keep Today panels within the visible area when the alert and presence panels are shown together.
+
 ## 1.11.161
 
 - Show consistent vehicle descriptions in both Security review pickers.
