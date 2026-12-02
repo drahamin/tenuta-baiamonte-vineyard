@@ -361,22 +361,35 @@ async function openSecurityReview(id){
 
 function renderEufyRoster(data){
   const people=Object.entries(data.people||{}).sort((a,b)=>a[1].localeCompare(b[1]));
-  const personOptions=(selected='')=>'<option value="">Unlinked</option>'+people.map(([entity,name])=>
-    `<option value="${esc(entity)}"${entity===selected?' selected':''}>${esc(name)}</option>`
-  ).join('');
+  const personOptions=(selected='')=>{
+    const unavailable=selected&&!Object.hasOwn(data.people||{},selected)
+      ? `<option value="${esc(selected)}" selected disabled>Unavailable: ${esc(selected)}</option>` : '';
+    return '<option value="">Unlinked</option>'+unavailable+people.map(([entity,name])=>
+      `<option value="${esc(entity)}"${entity===selected?' selected':''}>${esc(name)}</option>`
+    ).join('');
+  };
   const entries=new Map((data.entries||[]).map(item=>[item.reference,item]));
-  const linked=new Map((data.links||[]).map(item=>[item.reference||'name:'+item.name.toLowerCase(),item]));
-  const keys=[...new Set([...entries.keys(),...linked.keys()])];
-  $('securityEufyLinks').innerHTML=keys.map(key=>{
-    const entry=entries.get(key),link=linked.get(key),name=entry?.name||link.name,reference=entry?.reference||link?.reference||'';
-    const source=entry?.homebase||(reference?'No longer in the refreshed roster':'Exact-name link');
+  const links=(data.links||[]).slice().sort((a,b)=>
+    (entries.get(a.reference)?.name||a.name).localeCompare(entries.get(b.reference)?.name||b.name)
+  );
+  const savedReferences=new Set(links.map(link=>link.reference).filter(Boolean));
+  const renderRow=(entry,link)=>{
+    const name=entry?.name||link.name,reference=entry?.reference||link?.reference||'';
+    const source=entry?.homebase||(reference?'Missing from the latest roster':'Exact-name link');
+    const label=link ? `${name} → ${data.people?.[link.person_entity]||link.person_entity}` : name;
     return `<form class="eufy-roster-row" data-eufy-roster-link>
-      <div><b>${esc(name)}</b><small>${esc(source)}</small></div>
+      <div><b>${esc(label)}</b><small>${esc(source)}</small></div>
       <input type="hidden" name="name" value="${esc(name)}">
       <input type="hidden" name="reference" value="${esc(reference)}">
       <label>Estate person<select name="person_entity">${personOptions(link?.person_entity)}</select></label>
-      <button type="submit">Save link</button></form>`;
-  }).join('')||'<p class="muted">Refresh to load Eufy Familiar Faces or add an exact-name link below.</p>';
+      <button type="submit">${link?'Update link':'Save link'}</button></form>`;
+  };
+  $('securityEufySavedTitle').textContent=`Saved links (${links.length})`;
+  $('securityEufySaved').innerHTML=links.map(link=>renderRow(entries.get(link.reference),link)).join('')
+    || '<p class="muted">No saved links yet.</p>';
+  $('securityEufyLinks').innerHTML=[...entries.values()].filter(entry=>!savedReferences.has(entry.reference))
+    .sort((a,b)=>a.name.localeCompare(b.name)).map(entry=>renderRow(entry)).join('')
+    || '<p class="muted">No other roster entries loaded.</p>';
   $('securityEufyManual').elements.person_entity.innerHTML=personOptions();
   const timestamp=data.refreshed_at?communicationTimeForRoster(data.refreshed_at):'';
   $('securityEufyStatus').textContent=timestamp?`${data.partial?'Partial Eufy roster':'Eufy roster refreshed'} · ${timestamp}`:'No Eufy roster snapshot saved.';
@@ -399,6 +412,10 @@ async function loadEufyRoster(refresh=false){
 async function submitEufyRosterLink(event){
   event.preventDefault();
   const form=event.target,button=event.submitter,fields=new FormData(form);
+  if(!fields.has('person_entity')){
+    $('securityEufyStatus').textContent='Choose an available estate person or select Unlinked.';
+    return;
+  }
   button.disabled=true;
   try{
     const data=await api('api/v1/admin/security/eufy-roster/link',{method:'PUT',body:JSON.stringify(Object.fromEntries(fields))});
@@ -411,6 +428,7 @@ async function submitEufyRosterLink(event){
 
 $('securityEufyRoster')?.addEventListener('toggle',event=>{if(event.target.open)loadEufyRoster()});
 $('securityEufyRefresh')?.addEventListener('click',()=>loadEufyRoster(true));
+$('securityEufySaved')?.addEventListener('submit',submitEufyRosterLink);
 $('securityEufyLinks')?.addEventListener('submit',submitEufyRosterLink);
 $('securityEufyManual')?.addEventListener('submit',submitEufyRosterLink);
 

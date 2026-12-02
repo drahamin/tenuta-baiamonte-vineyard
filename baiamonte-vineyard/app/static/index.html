@@ -1354,7 +1354,14 @@
             <p id="securityEufyStatus" role="status">Open to load saved links.</p>
             <button type="button" class="secondary" id="securityEufyRefresh">Refresh Eufy roster</button>
           </div>
-          <div class="eufy-roster-links" id="securityEufyLinks"></div>
+          <section class="eufy-roster-group" aria-labelledby="securityEufySavedTitle">
+            <h4 id="securityEufySavedTitle">Saved links</h4>
+            <div class="eufy-roster-links" id="securityEufySaved">Open to view saved links.</div>
+          </section>
+          <section class="eufy-roster-group" aria-labelledby="securityEufyAvailableTitle">
+            <h4 id="securityEufyAvailableTitle">Other roster entries</h4>
+            <div class="eufy-roster-links" id="securityEufyLinks"></div>
+          </section>
           <form class="eufy-roster-row" id="securityEufyManual">
             <label>Exact Eufy roster name<input name="name" type="text" maxlength="128" required></label>
             <label>Estate person<select name="person_entity" required></select></label>
