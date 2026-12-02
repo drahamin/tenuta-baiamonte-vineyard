@@ -4,6 +4,8 @@
 - Group repeated parking suggestions by camera and known vehicle in Admin Security while keeping individual sightings reviewable.
 - Check retained gate events alongside live events and show gate times and the first-to-last sighting span on Today and TV.
 
+- Patched the bridge’s transitive WebSocket dependency to satisfy the release security audit.
+
 ## 1.11.164
 
 - Show the TV estate presence card on the authenticated GUI Today page.
