@@ -599,3 +599,38 @@ header{height:10vh;min-height:72px}main{height:81vh;padding-left:3.2vw;padding-r
 }
 .tv-presence-camera small{color:var(--muted);font-size:clamp(8px,.64vw,24px);white-space:nowrap}
 .communications-screen #tvCommunicationStatus{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.5vw}.tv-comm-status{min-width:0;padding:.45vh .6vw;border:1px solid var(--line);border-radius:9px;background:#171614}.tv-comm-status>div{display:flex;align-items:center;gap:.35vw;min-width:0}.tv-comm-status i{width:.45vw;height:.45vw;min-width:6px;min-height:6px;border-radius:50%;background:#d4af37}.tv-comm-status.red i{background:#ed776b}.tv-comm-status.green i{background:#66c17a}.tv-comm-status b,.tv-comm-status strong,.tv-comm-status small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tv-comm-status b{font-size:clamp(9px,.59vw,13px)}.tv-comm-status strong{margin-left:auto;color:var(--gold);font-size:clamp(8px,.52vw,11px)}.tv-comm-status.red strong{color:var(--red)}.tv-comm-status small{display:block;margin-top:.2vh;color:var(--muted);font-size:clamp(8px,.48vw,10px)}.communications-tv-grid{grid-template-columns:1.08fr 1.08fr 1fr;gap:.7vw}.communications-screen .tv-communication-row{padding:.48vh .1vw;grid-template-columns:1.65vw minmax(0,1fr) auto}.communications-screen .communication-source{width:1.5vw}
+.communications-screen{--comm-surface:var(--panel);--comm-deep:var(--surface,transparent);--comm-text:var(--cream);--comm-muted:var(--muted);--comm-line:var(--gold);--comm-soft:var(--line);color:var(--comm-text);background:var(--comm-deep);border-top:2px solid var(--comm-line);padding:1.4vh 1.25vw 1.2vh}
+.communications-screen .section-lead{margin:0 0 1.15vh;gap:1vw;align-items:baseline}
+.communications-screen .section-lead h1{color:var(--comm-text);font:800 clamp(23px,2.65vw,53px)/1.07 system-ui,sans-serif;letter-spacing:-.025em}
+.communications-screen .section-lead .camera-note{color:var(--comm-muted);font-size:clamp(9px,.67vw,13px);text-align:right}
+.communications-screen #tvCommunicationStatus{gap:.7vw;margin:0 0 .7vh}
+.communications-screen .tv-comm-status{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:.6vw;padding:.9vh .72vw;border:1px solid var(--comm-line);border-radius:12px;background:var(--comm-surface)}
+.communications-screen .tv-comm-status>div{display:block;min-width:0}
+.communications-screen .tv-comm-status b{display:block;color:var(--comm-text);font-size:clamp(12px,1.04vw,22px);line-height:1.15}
+.communications-screen .tv-comm-status small{color:var(--comm-muted);font-size:clamp(9px,.73vw,15px)}
+.communications-screen .communications-metrics{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.6vw;margin:0 0 1.05vh}
+.communications-metrics>div{min-width:0;text-align:center;padding:.38vh .2vw;border-bottom:1px solid var(--comm-soft);color:var(--comm-muted);font-size:clamp(8px,.69vw,14px)}
+.communications-metrics>div b{color:var(--comm-text);margin-right:.25vw;font-size:1.2em;font-variant-numeric:tabular-nums}
+.communications-screen .communications-tv-grid{grid-template-columns:1.12fr .99fr 1.07fr;gap:.72vw}
+.communications-screen .communications-tv-grid>.card{display:flex;flex-direction:column;gap:.8vh;border:1px solid var(--comm-line);border-radius:15px;background:var(--comm-surface);padding:1.2vh .75vw}
+.communications-screen .card-head{display:block;flex:0 0 auto;margin:0}
+.communications-screen .card-head h2{margin:0;color:var(--comm-text);font:800 clamp(17px,1.75vw,36px)/1.1 system-ui,sans-serif}
+.communications-screen .card-head span{display:block;margin:.45vh 0 .2vh;color:var(--comm-line);font-size:clamp(8px,.73vw,15px);letter-spacing:.075em}
+.communications-screen .communications-tv-grid .tv-communications-list{height:auto;flex:1 1 auto}
+.communications-screen .tv-communication-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:.55vw;min-height:5.25vh;padding:.55vh .48vw;border-bottom:1px solid var(--comm-soft)}
+.communications-screen #tvCommunicationReview .tv-communication-row,.communications-screen #tvCommunicationAlerts .tv-communication-row{margin:0 0 .55vh;border:1px solid var(--comm-soft);border-radius:10px;background:var(--comm-deep)}
+.communications-screen #tvCommunicationAlerts .tv-communication-row{min-height:6.7vh}
+.comm-icon{display:grid;place-items:center;flex:none;width:clamp(24px,2.12vw,43px);aspect-ratio:1;border-radius:8px;background:var(--comm-text);color:#234f98;font:800 clamp(15px,1.4vw,30px)/1 system-ui,sans-serif}
+.comm-icon.whatsapp,.comm-icon.imessage{background:#168147;color:#fff}
+.comm-icon svg{width:76%;height:76%}
+.comm-icon.alert,.comm-icon.coverage{background:transparent;color:var(--comm-line)}
+.comm-icon.alert{color:var(--red)}
+.comm-copy,.comm-end{min-width:0}
+.communications-screen .comm-copy b{color:var(--comm-text);font-size:clamp(11px,.96vw,20px);line-height:1.16;text-transform:capitalize}
+.comm-copy>span{display:block;margin-top:.2vh;color:var(--comm-muted);font-size:clamp(9px,.72vw,15px);line-height:1.2}
+.comm-end{display:grid;justify-items:end;gap:.34vh}
+.communications-screen .tv-communication-row time{color:var(--comm-muted);font-size:clamp(8px,.63vw,13px)}
+.communications-screen .comm-chip{display:inline-block;margin:0;border-radius:6px;padding:.35vh .42vw;background:var(--comm-line);color:#1f1d17;font:800 clamp(8px,.61vw,13px)/1.15 system-ui,sans-serif;text-transform:uppercase;white-space:nowrap}
+.communications-screen .comm-chip.red{background:var(--red);color:#171314}
+.communications-screen .comm-chip.green{background:var(--green);color:#112015}
+@media(min-width:1100px){body.tv-communications-active nav{display:flex;justify-content:stretch;gap:.38vw;padding:.9vh 1.2vw}body.tv-communications-active nav button{flex:1 1 auto;min-width:0;width:auto;max-width:none;min-height:3.5vh;padding:.45vh .27vw;border-radius:8px;background:var(--panel);color:var(--cream);font-size:clamp(9px,.73vw,15px)}body.tv-communications-active nav button.active{background:var(--gold);color:#171614}body.tv-communications-active nav button[hidden]{display:none}}

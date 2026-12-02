@@ -1,3 +1,7 @@
+## 1.11.167
+
+- Match the approved communications kiosk layout with distinct channel icons, legible review and alert rows, and a compact counter strip in the existing Baiamonte theme.
+
 ## 1.11.166
 
 - Put review first on the communications kiosk and show compact channel status, stored intake and processing alerts without exposing message contents.
