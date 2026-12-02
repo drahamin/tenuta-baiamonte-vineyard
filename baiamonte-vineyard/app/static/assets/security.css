@@ -53,7 +53,10 @@
 .eufy-roster-actions,.eufy-roster-row{display:flex;align-items:end;gap:.75rem;flex-wrap:wrap}
 .eufy-roster-actions{justify-content:space-between;align-items:center}
 .eufy-roster-actions p{color:var(--muted);margin:.2rem 0}
-.eufy-roster-links{display:grid;gap:.45rem;margin:.85rem 0}
+.eufy-roster-group{margin:.95rem 0}
+.eufy-roster-group h4{margin:0 0 .45rem}
+.eufy-roster-links{display:grid;gap:.45rem}
+.eufy-roster-links>p{margin:.25rem 0}
 .eufy-roster-row{padding:.55rem .7rem;border:1px solid var(--line);border-radius:8px}
 .eufy-roster-row>div,.eufy-roster-row>label{flex:1 1 12rem;min-width:0}
 .eufy-roster-row small{display:block;color:var(--muted);margin-top:.15rem}
