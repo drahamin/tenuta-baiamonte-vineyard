@@ -121,6 +121,19 @@ def tv_alerts(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
+def display_resolved_alerts(estate: str) -> list[dict[str, Any]]:
+    rows = fetch_all(
+        "SELECT id,alert_type,title,resolved_at FROM alerts WHERE estate_id=%s "
+        "AND status='resolved' AND resolved_at>=DATE_SUB(UTC_TIMESTAMP(), INTERVAL 30 DAY) "
+        "ORDER BY resolved_at DESC,id LIMIT 12",
+        (estate,),
+    )
+    return [
+        {"title": row["title"], "resolved_at": row["resolved_at"]}
+        for row in tv_alerts(rows)
+    ]
+
+
 def display_pressure_freshness(pressure: dict[str, Any], now: datetime | None = None) -> dict[str, Any]:
     snapshot = pressure.get("input_snapshot") or {}
     if isinstance(snapshot, str):
@@ -159,9 +172,8 @@ def display_lab_samples(estate: str) -> list[dict[str, Any]]:
         "SELECT s.id,s.sample_name,s.sample_type,s.lab_date,s.needs_review,"
         "r.review_status,r.decision_action,r.next_check_at,r.enologist_approval_required,r.approved_by "
         "FROM lab_samples s LEFT JOIN lab_reviews r ON r.sample_id=s.id "
-        "WHERE s.estate_id=%s AND s.lab_date=(SELECT MAX(lab_date) FROM lab_samples WHERE estate_id=%s) "
-        "ORDER BY s.sample_name,s.id",
-        (estate, estate),
+        "WHERE s.estate_id=%s ORDER BY s.lab_date DESC,s.sample_name,s.id LIMIT 16",
+        (estate,),
     )
     if not samples:
         return []
@@ -1250,6 +1262,7 @@ def _build_display_payload(year: int | None = None) -> dict[str, Any]:
                 "FIELD(severity,'critical','warning','info'),triggered_at DESC LIMIT 10",
                 (estate_id(),),
             )),
+            "resolved_alerts": display_resolved_alerts(estate_id()),
             "weather": database_weather,
         },
         "grapes": {

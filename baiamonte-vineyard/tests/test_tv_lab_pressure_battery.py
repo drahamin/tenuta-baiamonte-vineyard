@@ -40,9 +40,10 @@ def test_pressure_freshness_requires_both_recent_assessment_and_weather():
     assert not display_data.display_pressure_freshness(assessment, NOW)["current"]
 
 
-def test_latest_lab_samples_keep_each_measurement_with_its_own_sample(monkeypatch):
+def test_recent_lab_samples_keep_each_measurement_with_its_own_sample(monkeypatch):
     queries = []
-    samples = [{"id": "one", "sample_name": "Tank one"}, {"id": "two", "sample_name": "Tank two"}]
+    samples = [{"id": "one", "sample_name": "Tank one", "lab_date": "2026-11-16"},
+               {"id": "two", "sample_name": "Tank two", "lab_date": "2026-11-08"}]
     results = [{"sample_id": "two", "numeric_value": 0.1}, {"sample_id": "one", "numeric_value": 1.2}]
 
     def fetch(sql, params):
@@ -51,8 +52,9 @@ def test_latest_lab_samples_keep_each_measurement_with_its_own_sample(monkeypatc
 
     monkeypatch.setattr(display_data, "fetch_all", fetch)
     payload = display_data.display_lab_samples("estate")
-    assert "MAX(lab_date)" in queries[0][0]
-    assert queries[0][1] == ("estate", "estate")
+    assert "ORDER BY s.lab_date DESC,s.sample_name,s.id LIMIT 16" in queries[0][0]
+    assert queries[0][1] == ("estate",)
+    assert [item["lab_date"] for item in payload] == ["2026-11-16", "2026-11-08"]
     assert queries[1][1] == ("one", "two")
     assert [item["results"][0]["numeric_value"] for item in payload] == [1.2, 0.1]
 
@@ -89,3 +91,18 @@ def test_tv_feed_omits_admin_diagnostics_and_private_alert_details():
     assert alert["source_id"] is None
     assert display_data.ai_service_indicator(True, {"status": "failed"})["state"] == "red"
     assert display_data.ai_service_indicator(True, {})["state"] == "amber"
+
+
+def test_recent_resolved_tv_alerts_are_bounded_and_strip_private_details(monkeypatch):
+    def fetch(sql, params):
+        assert "status='resolved'" in sql and "INTERVAL 30 DAY" in sql
+        assert "ORDER BY resolved_at DESC,id LIMIT 12" in sql
+        assert params == ("estate",)
+        return [{"title": "private subject", "alert_type": "mail", "resolved_at": NOW},
+                {"title": "Weather station restored", "alert_type": "weather", "resolved_at": NOW}]
+
+    monkeypatch.setattr(display_data, "fetch_all", fetch)
+    assert display_data.display_resolved_alerts("estate") == [
+        {"title": "Processing issue", "resolved_at": NOW},
+        {"title": "Weather station restored", "resolved_at": NOW},
+    ]

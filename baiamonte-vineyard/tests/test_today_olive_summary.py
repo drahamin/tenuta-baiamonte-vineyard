@@ -81,17 +81,17 @@ def test_today_uses_estate_timezone_and_explains_historical_context():
     assert "vintage review · estate systems below remain live" in javascript
 
 
-def test_only_the_intelligence_alert_list_auto_scrolls():
+def test_intelligence_alert_history_fits_without_displacing_active_alerts():
     markup = (ROOT / "app/static/display.html").read_text(encoding="utf-8")
     javascript = (ROOT / "app/static/display.js").read_text(encoding="utf-8")
     css = (ROOT / "app/static/display-extra.css").read_text(encoding="utf-8")
     assert 'class="card intelligence-alert-card"' in markup
-    assert "function scrollIntelligenceAlerts()" in javascript
-    assert "const node=$('tvAlerts')" in javascript
-    assert "activeAlerts=(dash.alerts||[]).filter(" in javascript
-    assert "rows.find(row=>row.offsetTop>node.scrollTop+2)" in javascript
-    assert "node.scrollTop=next?next.offsetTop:0" in javascript
-    assert "intelligenceAlertScrollInitialized" in javascript
+    assert "function fitResolvedAlerts()" in javascript
+    assert "if(list.scrollHeight>list.clientHeight+1)" in javascript
+    assert "active=(dashboard.alerts||[]).filter(" in javascript
+    assert "dashboard.resolved_alerts" in javascript
+    assert """(open||'<div class="empty">No active alerts.</div>')+history""" in javascript
+    assert ".tv-alert-resolved[hidden]{display:none}" in css
     assert 'id="tvAlertCycleStatus"' in markup
     assert ".intelligence-alert-card #tvAlerts" in css
 
@@ -112,7 +112,7 @@ def test_tv_overflow_lists_scroll_on_today_intelligence_planning_etna_and_commun
     javascript = (ROOT / "app/static/display.js").read_text(encoding="utf-8")
     css = (ROOT / "app/static/display-extra.css").read_text(encoding="utf-8")
     assert "0:['tvTasks','tvNextDecision']" in javascript
-    assert "2:['tvLabs']" in javascript
+    assert "2:['tvLabs','tvAlerts']" in javascript
     assert "7:['tvPriorityTasks','tvUpcomingPlan','tvHospitalityPlan','tvCalendar']" in javascript
     assert "8:['tvCellarReadingReview']" in javascript
     assert "10:['tvEtnaNotices']" in javascript
@@ -129,8 +129,8 @@ def test_tv_overflow_lists_scroll_on_today_intelligence_planning_etna_and_commun
     assert "notices.slice(0,5)" not in javascript
     assert "recent.slice(0,7)" not in javascript
     assert "if(item.signature!==content)" in javascript
-    assert "rows.find(row=>row.offsetTop-node.offsetTop>node.scrollTop+2)" in javascript
-    assert "node.scrollTop=target" in javascript
+    assert "find(row=>!row.hidden&&row.getBoundingClientRect().top>top+2)" in javascript
+    assert "node.scrollTop=next?Math.min(bottom,node.scrollTop+next.getBoundingClientRect().top-top):0" in javascript
     assert "item.nextAdvance=now+(next?5500:3200)" in javascript
     assert ".planning-tv-grid .rows{display:block;height:calc(100% - 2.7vh);min-height:0;overflow:hidden}" in css
     assert ".tv-etna-grid #tvEtnaNotices," in css
