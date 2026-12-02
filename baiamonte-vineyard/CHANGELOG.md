@@ -1,3 +1,9 @@
+## 1.11.165
+
+- Compare more reviewed parking crops and confirm parked repeats when visual scoring and the reference comparison independently agree.
+- Group repeated parking suggestions by camera and known vehicle in Admin Security while keeping individual sightings reviewable.
+- Check retained gate events alongside live events and show gate times and the first-to-last sighting span on Today and TV.
+
 ## 1.11.164
 
 - Show the TV estate presence card on the authenticated GUI Today page.

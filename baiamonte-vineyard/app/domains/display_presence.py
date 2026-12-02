@@ -111,24 +111,41 @@ def _utc(value) -> datetime | None:
 
 def _presence_rows(now: datetime) -> tuple[list[dict], list[dict], list[dict]]:
     local_day_start = datetime.combine(now.astimezone(ROME).date(), time.min, tzinfo=ROME)
-    start = (local_day_start.astimezone(timezone.utc) - GATE_RECENT).replace(tzinfo=None)
-    params = (estate_id(), start, now.replace(tzinfo=None))
+    today = local_day_start.astimezone(timezone.utc).replace(tzinfo=None)
+    start = today - GATE_RECENT
+    through = now.replace(tzinfo=None)
+    params = (estate_id(), start, through)
     people = fetch_all(
-        "SELECT person_entity,observed_at,observation_zone,camera_entity_id,source_kind FROM worker_person_observations "
+        "WITH sightings AS (SELECT person_entity,observed_at,observation_zone,camera_entity_id,source_kind,"
+        "ROW_NUMBER() OVER (PARTITION BY person_entity,(observed_at >= %s) ORDER BY observed_at) AS earliest,"
+        "ROW_NUMBER() OVER (ORDER BY observed_at DESC) AS recent FROM worker_person_observations "
         "WHERE estate_id=%s AND observed_at BETWEEN %s AND %s AND person_entity IS NOT NULL "
-        "AND (source_kind='eufy_familiar_person' OR review_status='confirmed') AND review_status<>'rejected' ORDER BY observed_at DESC LIMIT 160",
-        params,
+        "AND (source_kind='eufy_familiar_person' OR review_status='confirmed') AND review_status<>'rejected') "
+        "SELECT person_entity,observed_at,observation_zone,camera_entity_id,source_kind FROM sightings "
+        "WHERE earliest=1 OR recent<=160 ORDER BY observed_at DESC",
+        (today, *params),
     )
     cars = fetch_all(
-        "SELECT k.person_entity,k.person_name,k.id AS vehicle_id,k.vehicle_make,k.vehicle_model,"
-        "m.observed_at,m.movement_state,m.observation_zone FROM estate_vehicle_movements m "
+        "WITH sightings AS (SELECT k.person_entity,k.person_name,k.id AS vehicle_id,k.vehicle_make,k.vehicle_model,"
+        "m.observed_at,m.movement_state,m.observation_zone,m.review_status,"
+        "ROW_NUMBER() OVER (PARTITION BY k.id,m.movement_state,m.review_status,(m.observed_at >= %s) "
+        "ORDER BY m.observed_at) AS earliest,"
+        "ROW_NUMBER() OVER (PARTITION BY k.id,m.movement_state,m.review_status "
+        "ORDER BY m.observed_at DESC) AS latest,"
+        "ROW_NUMBER() OVER (ORDER BY m.observed_at DESC,(m.movement_state='exit') DESC) AS recent "
+        "FROM estate_vehicle_movements m "
         "JOIN estate_known_vehicles k ON k.estate_id=m.estate_id AND k.id=m.known_vehicle_id AND k.active=1 "
+        "LEFT JOIN estate_security_cameras c ON c.estate_id=m.estate_id AND c.camera_entity_id=m.camera_entity_id "
         "WHERE m.estate_id=%s AND m.observed_at BETWEEN %s AND %s AND k.person_entity IS NOT NULL "
-        "AND m.movement_state IN ('entry','exit','parked') AND (m.review_status='confirmed' OR "
+        "AND (m.movement_state='parked' OR (m.movement_state IN ('entry','exit') "
+        "AND c.source_role IN ('entry_exit','doorbell') AND c.direction_rule<>'none')) "
+        "AND (m.review_status='confirmed' OR "
         "(m.review_status='unreviewed' AND m.movement_state='parked' "
-        "AND m.edge_event_types LIKE '%%identity_source:reviewed_vehicle_reference%%')) "
-        "ORDER BY m.observed_at DESC,(m.movement_state='exit') DESC LIMIT 240",
-        params,
+        "AND m.edge_event_types LIKE '%%identity_source:reviewed_vehicle_reference%%'))) "
+        "SELECT person_entity,person_name,vehicle_id,vehicle_make,vehicle_model,observed_at,movement_state,"
+        "observation_zone,review_status FROM sightings WHERE earliest=1 OR latest=1 OR recent<=240 "
+        "ORDER BY observed_at DESC,(movement_state='exit') DESC",
+        (today, *params),
     )
     camera_events = fetch_all(
         "SELECT camera_entity_id,camera_name,detected_at,event_type,metadata,review_status FROM camera_security_events "
@@ -201,6 +218,7 @@ def _garage_bbq_activity(now: datetime, cameras: list[dict], events: list[dict],
 def project_presence(now: datetime, profiles: dict, states: dict, people: list[dict], cars: list[dict]) -> list[dict]:
     day = now.astimezone(ROME).date()
     latest_people = {}
+    day_spans: dict[str, tuple[datetime, datetime]] = {}
     eufy_sightings = {}
     for row in people:
         observed = _utc(row.get("observed_at"))
@@ -209,9 +227,12 @@ def project_presence(now: datetime, profiles: dict, states: dict, people: list[d
             prior = latest_people.get(entity)
             if not prior or observed > prior[0]:
                 latest_people[entity] = (observed, row)
-            if observed.astimezone(ROME).date() == day and row.get("source_kind") in {"eufy_edge", "eufy_familiar_person"}:
-                key = (entity, row.get("camera_entity_id"))
-                eufy_sightings.setdefault(key, set()).add(observed)
+            if observed.astimezone(ROME).date() == day:
+                first, last = day_spans.get(entity, (observed, observed))
+                day_spans[entity] = (min(first, observed), max(last, observed))
+                if row.get("source_kind") in {"eufy_edge", "eufy_familiar_person"}:
+                    key = (entity, row.get("camera_entity_id"))
+                    eufy_sightings.setdefault(key, set()).add(observed)
     counts = {}
     for (entity, _), times in eufy_sightings.items():
         prior = None
@@ -222,6 +243,9 @@ def project_presence(now: datetime, profiles: dict, states: dict, people: list[d
 
     latest_cars = {}
     today_cars = {}
+    gate_times: dict[str, dict[str, datetime]] = {}
+    first_arrival = None
+    first_confirmed_parking = None
     for row in cars:
         observed = _utc(row.get("observed_at"))
         if not observed or observed > now:
@@ -234,9 +258,20 @@ def project_presence(now: datetime, profiles: dict, states: dict, people: list[d
         if key not in latest_cars or rank > latest_cars[key][0]:
             latest_cars[key] = (rank, row)
         if observed.astimezone(ROME).date() == day:
+            if row.get("review_status", "confirmed") == "confirmed":
+                first, last = day_spans.get(key[0], (observed, observed))
+                day_spans[key[0]] = (min(first, observed), max(last, observed))
+                if movement in {"entry", "exit"}:
+                    times = gate_times.setdefault(key[0], {})
+                    times[movement] = max(observed, times.get(movement, observed))
+                if movement == "entry" and (first_arrival is None or observed < first_arrival[0]):
+                    first_arrival = (observed, key)
+                if movement == "parked" and (first_confirmed_parking is None or observed < first_confirmed_parking[0]):
+                    first_confirmed_parking = (observed, key)
             if key[0] not in today_cars or rank > (today_cars[key[0]][0], today_cars[key[0]][1]["movement_state"] == "exit"):
                 today_cars[key[0]] = (observed, row)
 
+    primary_car = first_arrival or first_confirmed_parking
     active_cars = {}
     for (entity, _), ((observed, _exit), row) in latest_cars.items():
         movement = row["movement_state"]
@@ -299,11 +334,19 @@ def project_presence(now: datetime, profiles: dict, states: dict, people: list[d
         if car and status != "earlier_person" and (entity in active_cars or status.startswith("earlier")):
             vehicle = " ".join(str(car[1].get(key) or "").strip() for key in ("vehicle_make", "vehicle_model")).strip()[:42]
         eufy = bool(person and person[1].get("source_kind") in {"eufy_edge", "eufy_familiar_person"})
+        times = gate_times.get(entity, {})
+        span = day_spans.get(entity)
+        primary = bool(primary_car and entity == primary_car[1][0])
         rows.append({"name": name, "status": status, "at": observed.isoformat(), "vehicle": vehicle,
                      "picture_path": attrs.get("entity_picture"), "eufy_sightings": counts.get(entity, 0),
-                     "eufy": eufy and status in {"recent_person", "earlier_person"}})
+                     "eufy": eufy and status in {"recent_person", "earlier_person"},
+                     "arrived_at": times["entry"].isoformat() if "entry" in times else None,
+                     "departed_at": times["exit"].isoformat() if "exit" in times else None,
+                     "primary_vehicle": primary,
+                     "first_seen_at": span[0].isoformat() if span else None,
+                     "last_seen_at": span[1].isoformat() if span else None})
     rank = {"on_site": 0, "recent_person": 1, "vehicle": 2, "earlier_person": 3, "earlier_vehicle": 3, "earlier_exit": 3}
-    return sorted(rows, key=lambda row: (rank[row["status"]], -datetime.fromisoformat(row["at"]).timestamp(), row["name"]))
+    return sorted(rows, key=lambda row: (not row["primary_vehicle"], rank[row["status"]], -datetime.fromisoformat(row["at"]).timestamp(), row["name"]))
 
 
 def display_presence() -> dict:

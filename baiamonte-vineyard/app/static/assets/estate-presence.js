@@ -10,8 +10,16 @@ function estatePresenceMarkup(payload,prefix){
     const time=Date.parse(person.at), label=person.eufy?'Eufy sighting':labels[person.status]||'Seen';
     const sightings=Number(person.eufy_sightings)||0;
     const count=sightings>0?`<span class="${prefix}-presence-count" title="${sightings} Eufy sightings today">${sightings}</span>`:'';
-    const detail=[label,person.vehicle,person.status!=='on_site'&&Number.isFinite(time)?timeFormat.format(time):''].filter(Boolean).join(' · ');
-    return `<div class="${prefix}-presence-person" title="${esc(person.name+' · '+detail)}"><span class="${prefix}-presence-portrait"><span class="${prefix}-presence-avatar" aria-hidden="true">${esc(initials)}${avatar}</span>${count}</span><span><b>${esc(person.name)}</b><small>${esc(detail)}</small></span></div>`;
+    const arrival=Date.parse(person.arrived_at),departure=Date.parse(person.departed_at);
+    const gateTimes=[Number.isFinite(arrival)?`Arrived ${timeFormat.format(arrival)}`:'',
+      Number.isFinite(departure)?`Left ${timeFormat.format(departure)}`:''].filter(Boolean).join(' · ');
+    const first=Date.parse(person.first_seen_at),last=Date.parse(person.last_seen_at);
+    const minutes=Math.floor((last-first)/60000);
+    const duration=minutes>=60?`${Math.floor(minutes/60)}h ${minutes%60}m`:`${minutes}m`;
+    const sightingTimes=Number.isFinite(first)&&Number.isFinite(last)
+      ?`First ${timeFormat.format(first)} · Last ${timeFormat.format(last)}${minutes>0?' · '+duration:''}`:'';
+    const detail=[person.primary_vehicle?'Primary car':'',label,person.vehicle,person.status!=='on_site'&&Number.isFinite(time)?timeFormat.format(time):''].filter(Boolean).join(' · ');
+    return `<div class="${prefix}-presence-person" title="${esc([person.name,detail,gateTimes,sightingTimes].filter(Boolean).join(' · '))}"><span class="${prefix}-presence-portrait"><span class="${prefix}-presence-avatar" aria-hidden="true">${esc(initials)}${avatar}</span>${count}</span><span><b>${esc(person.name)}</b><small>${esc(detail)}</small>${gateTimes?`<small>${esc(gateTimes)}</small>`:''}${sightingTimes?`<small class="${prefix}-presence-sighting-times">${esc(sightingTimes)}</small>`:''}</span></div>`;
   }).join('')+(total>rows.length?`<span class="${prefix}-presence-more">+${total-rows.length}</span>`:'');
   const current=payload.current||[],earlier=payload.earlier||[];
   const now=current.length?badges(current,payload.counts?.current):`<span class="${prefix}-presence-empty">No current presence reported</span>`;

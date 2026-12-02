@@ -573,6 +573,7 @@ header{height:10vh;min-height:72px}main{height:81vh;padding-left:3.2vw;padding-r
 .tv-presence-person{display:flex;align-items:center;gap:clamp(4px,.32vw,12px);min-width:0}
 .tv-presence-person>span:last-child{min-width:0}
 .tv-presence-person b,.tv-presence-person small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tv-presence-person .tv-presence-sighting-times{white-space:normal}
 .tv-presence-person b{font-size:clamp(9px,.76vw,29px);line-height:1.18}
 .tv-presence-person small,.tv-presence-empty,.tv-presence-more{
   color:var(--muted);font-size:clamp(8px,.64vw,24px);line-height:1.18
