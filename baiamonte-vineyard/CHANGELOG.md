@@ -1,3 +1,7 @@
+## 1.11.174
+
+- Show the latest vineyard screening and its weather timestamp on the TV. Flag expired data and keep recorded plans visible.
+
 ## 1.11.173
 
 - Load TV maps on first use, retain one briefly on Pi kiosks, and reuse chart buffers and unchanged vineyard thumbnail markup.

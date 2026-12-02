@@ -4055,13 +4055,12 @@ def predict_next_treatment(
             "agronomist_status": "pending", "requires_agronomist_approval": True, "source_record_id": row.get("id"), **assessment_fields,
         }
 
-    current = [
-        row for row in assessments
-        if row.get("disease_code") in allowed_codes and row.get("agronomist_status") != "rejected"
-    ]
-    if not current or not any(_has_weather_evidence(row) for row in current):
+    if not current_assessments:
         crop_label = "olive grove" if crop_scope == "olives" else "vineyard"
-        cross_crop_only = crop_scope == "olives" and bool(assessments) and not current
+        cross_crop_only = crop_scope == "olives" and bool(assessments) and not any(
+            row.get("disease_code") in allowed_codes and row.get("agronomist_status") != "rejected"
+            for row in assessments
+        )
         return {
             "type": "insufficient_data", "headline": "No treatment prediction yet",
             "timing_label": "Waiting for current weather evidence", "window_start": None, "window_end": None,
@@ -4074,9 +4073,6 @@ def predict_next_treatment(
             "suggested_action": f"Check the weather sync and scout the {crop_label}. No treatment is recommended from missing data.",
             "agronomist_status": "not_required", "requires_agronomist_approval": True,
         }
-    highest = max(current, key=lambda row: float(row.get("risk_score") or 0))
-    weather_learning = closest_treatment_weather_learning(highest, crop_scope) if crop_scope == "olives" else closest_treatment_weather_learning(highest)
-    olive_field_count = _olive_field_evidence_count(highest) if crop_scope == "olives" else None
     learned_context = (
         f" Current weather is a {float(weather_learning.get('similarity_pct') or 0):.1f}% match across "
         f"{int(weather_learning.get('comparable_markers') or 0)} markers to the conditions before "
