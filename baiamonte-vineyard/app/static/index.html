@@ -1347,6 +1347,21 @@
       </div>
       <article class="panel security-known-panel"><div class="chart-heading"><div><p class="eyebrow dark">RECOGNIZED PEOPLE</p><h3>Recent identity sightings</h3></div><span>Selected day plus the prior six days</span></div><div id="securityPersonSightings" class="security-movement-list empty">No recognized-person evidence in the recent window.</div></article>
       <article class="panel security-known-panel"><div class="chart-heading"><div><p class="eyebrow dark">KNOWN VEHICLES</p><h3>Confirmed vehicle registry</h3></div><span>Learned only from reviewed evidence</span></div><div id="securityKnownStats" class="metric-grid compact-metrics"></div><div id="securityKnownVehicles" class="security-known-list empty">No confirmed vehicles yet.</div></article>
+      <details class="panel security-config-panel" id="securityEufyRoster">
+        <summary><span><b>Eufy Familiar Faces links</b><small>Match Eufy roster entries to estate people</small></span></summary>
+        <div class="security-config-body">
+          <div class="eufy-roster-actions">
+            <p id="securityEufyStatus" role="status">Open to load saved links.</p>
+            <button type="button" class="secondary" id="securityEufyRefresh">Refresh Eufy roster</button>
+          </div>
+          <div class="eufy-roster-links" id="securityEufyLinks"></div>
+          <form class="eufy-roster-row" id="securityEufyManual">
+            <label>Exact Eufy roster name<input name="name" type="text" maxlength="128" required></label>
+            <label>Estate person<select name="person_entity" required></select></label>
+            <button type="submit">Add name link</button>
+          </form>
+        </div>
+      </details>
       <details class="panel security-camera-panel security-config-panel"><summary><span><b>Camera pipeline configuration</b><small>Entry, parking and perimeter sources · expand to edit</small></span></summary><div class="security-config-body"><p id="securityCameraAudit" class="safety-note">Checking current Home Assistant camera assignments…</p><div class="chart-heading"><p class="safety-note">Select wired and Eufy sources. “Always analyze” overrides normal scheduling for a primary battery camera such as Main Parking.</p><button type="button" id="securityAddCamera">Add camera</button></div><form id="securityCameraForm"><div id="securityCameraList" class="security-camera-list"></div><button type="submit">Save security cameras</button></form></div></details>
       <p class="safety-note security-policy-note" id="securityPolicy">Administrator-only vehicle evidence. Confirmed tags teach the known-car registry; attendance and payroll remain separately reviewed.</p>
     </section>

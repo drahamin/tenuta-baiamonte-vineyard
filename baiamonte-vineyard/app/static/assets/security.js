@@ -359,6 +359,61 @@ async function openSecurityReview(id){
   loadSecurityReviewEvidence(row);
 }
 
+function renderEufyRoster(data){
+  const people=Object.entries(data.people||{}).sort((a,b)=>a[1].localeCompare(b[1]));
+  const personOptions=(selected='')=>'<option value="">Unlinked</option>'+people.map(([entity,name])=>
+    `<option value="${esc(entity)}"${entity===selected?' selected':''}>${esc(name)}</option>`
+  ).join('');
+  const entries=new Map((data.entries||[]).map(item=>[item.reference,item]));
+  const linked=new Map((data.links||[]).map(item=>[item.reference||'name:'+item.name.toLowerCase(),item]));
+  const keys=[...new Set([...entries.keys(),...linked.keys()])];
+  $('securityEufyLinks').innerHTML=keys.map(key=>{
+    const entry=entries.get(key),link=linked.get(key),name=entry?.name||link.name,reference=entry?.reference||link?.reference||'';
+    const source=entry?.homebase||(reference?'No longer in the refreshed roster':'Exact-name link');
+    return `<form class="eufy-roster-row" data-eufy-roster-link>
+      <div><b>${esc(name)}</b><small>${esc(source)}</small></div>
+      <input type="hidden" name="name" value="${esc(name)}">
+      <input type="hidden" name="reference" value="${esc(reference)}">
+      <label>Estate person<select name="person_entity">${personOptions(link?.person_entity)}</select></label>
+      <button type="submit">Save link</button></form>`;
+  }).join('')||'<p class="muted">Refresh to load Eufy Familiar Faces or add an exact-name link below.</p>';
+  $('securityEufyManual').elements.person_entity.innerHTML=personOptions();
+  const timestamp=data.refreshed_at?communicationTimeForRoster(data.refreshed_at):'';
+  $('securityEufyStatus').textContent=timestamp?`${data.partial?'Partial Eufy roster':'Eufy roster refreshed'} · ${timestamp}`:'No Eufy roster snapshot saved.';
+}
+
+function communicationTimeForRoster(value){
+  return new Date(value).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZone:'Europe/Rome'});
+}
+
+async function loadEufyRoster(refresh=false){
+  const control=$('securityEufyRefresh'),status=$('securityEufyStatus');
+  control.disabled=true;
+  status.textContent=refresh?'Reading Familiar Faces from HomeBase…':'Loading roster links…';
+  try{
+    renderEufyRoster(await api(`api/v1/admin/security/eufy-roster${refresh?'/refresh':''}`,refresh?{method:'POST'}:{}));
+  }catch(error){status.textContent=error.message}
+  finally{control.disabled=false}
+}
+
+async function submitEufyRosterLink(event){
+  event.preventDefault();
+  const form=event.target,button=event.submitter,fields=new FormData(form);
+  button.disabled=true;
+  try{
+    const data=await api('api/v1/admin/security/eufy-roster/link',{method:'PUT',body:JSON.stringify(Object.fromEntries(fields))});
+    if(form.id==='securityEufyManual')form.reset();
+    renderEufyRoster(data);
+    toast('Eufy roster link saved');
+  }catch(error){$('securityEufyStatus').textContent=error.message}
+  finally{button.disabled=false}
+}
+
+$('securityEufyRoster')?.addEventListener('toggle',event=>{if(event.target.open)loadEufyRoster()});
+$('securityEufyRefresh')?.addEventListener('click',()=>loadEufyRoster(true));
+$('securityEufyLinks')?.addEventListener('submit',submitEufyRosterLink);
+$('securityEufyManual')?.addEventListener('submit',submitEufyRosterLink);
+
 async function loadSecurityWorkspace(){
   if(!$('view-admin-security')||!state.session?.permissions?.admin)return;
   const path=`api/v1/admin/security/dashboard?day=${encodeURIComponent(securityDateValue())}&_live=${Date.now()}`;

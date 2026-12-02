@@ -137,13 +137,21 @@ def _match_person_label(label: str, profiles: list[dict[str, Any]]) -> str | Non
 
 def _record_eufy_people(event_triggers: list[dict[str, Any]], profiles: list[dict[str, Any]]) -> int:
     """Persist cheap secondary Eufy identity evidence; never perform facial inference."""
+    from .eufy_roster import configured_eufy_labels
+
+    if not event_triggers:
+        return 0
+    labels = configured_eufy_labels()
     saved = 0
     with transaction() as (_, cursor):
         for trigger in event_triggers[:200]:
             label = str(trigger.get("person_name") or "").strip()
             if not label:
                 continue
-            person_entity = _match_person_label(label, profiles)
+            label_key = " ".join(label.casefold().split())
+            if label_key in labels and not labels[label_key]:
+                continue
+            person_entity = labels.get(label_key) or _match_person_label(label, profiles)
             detected_at = str(trigger.get("detected_at") or "")
             try:
                 observed = datetime.fromisoformat(detected_at.replace("Z", "+00:00"))
@@ -153,15 +161,17 @@ def _record_eufy_people(event_triggers: list[dict[str, Any]], profiles: list[dic
             camera = str(trigger.get("camera_entity_id") or "")
             native_event = str(trigger.get("eufy_event_id") or "")[:160]
             linked = str(trigger.get("ha_person_entity") or "")
-            if native_event and re.fullmatch(r"person\.[a-z0-9_]+", linked):
+            if label_key not in labels and native_event and re.fullmatch(r"person\.[a-z0-9_]+", linked):
                 person_entity = linked
             identity = f"eufy_event|{native_event}|{camera}|{label}" if native_event else f"{camera}|{detected_at}|{label}"
             source_key = hashlib.sha256(identity.encode()).hexdigest()
             source_kind = "eufy_familiar_person" if person_entity or native_event else "eufy_person"
             cursor.execute(
-                "INSERT IGNORE INTO worker_person_observations "
+                "INSERT INTO worker_person_observations "
                 "(estate_id,person_entity,observed_label,camera_entity_id,camera_name,observation_zone,observed_at,"
-                "source_kind,confidence_pct,source_key,evidence) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                "source_kind,confidence_pct,source_key,evidence) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+                "ON DUPLICATE KEY UPDATE person_entity=IF(review_status='unreviewed' AND person_entity IS NULL,"
+                "VALUES(person_entity),person_entity)",
                 (estate_id(), person_entity, label[:160], camera, canonical_camera_name(camera, trigger.get("camera_name"))[:180],
                  _camera_zone(camera, str(trigger.get("camera_name") or "")), observed, source_kind,
                  0 if native_event else (100 if person_entity else 0), source_key,
