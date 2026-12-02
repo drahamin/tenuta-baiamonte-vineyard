@@ -1,3 +1,8 @@
+## 1.11.171
+
+- Add Admin Security controls for linking Eufy Familiar Faces entries to existing Home Assistant people.
+- Refresh the protected roster and keep saved relationships through temporary provider outages and roster label changes.
+
 ## 1.11.170
 
 - Record retained, Eufy-classified person events in Security using the provider time and recording ID.

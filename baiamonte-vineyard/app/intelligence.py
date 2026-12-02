@@ -1929,6 +1929,9 @@ def refresh_camera_system() -> dict[str, Any]:
     from .domains.security import refresh_estate_vehicle_security
     from .domains.camera_ai_policy import run_camera_ai_weekly_check
 
+    from .domains.eufy_roster import schedule_eufy_roster_refresh
+
+    schedule_eufy_roster_refresh()
     awareness = refresh_camera_awareness()
     snapshot = refresh_camera_snapshot_cache()
     worker_vehicles = refresh_worker_vehicle_presence(event_triggers=awareness.get("vehicle_event_triggers"))

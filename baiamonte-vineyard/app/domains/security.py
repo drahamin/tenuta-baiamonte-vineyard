@@ -1524,6 +1524,32 @@ def _security_review_groups(rows: list[dict[str, Any]]) -> list[list[str]]:
     return list(groups.values())
 
 
+@router.get("/eufy-roster", dependencies=[Depends(authorize_admin)])
+def security_eufy_roster(response: Response) -> dict:
+    from .eufy_roster import eufy_roster_status
+
+    response.headers["Cache-Control"] = "private, no-store"
+    return eufy_roster_status()
+
+
+@router.post("/eufy-roster/refresh", dependencies=[Depends(authorize_admin)])
+def security_refresh_eufy_roster(response: Response) -> dict:
+    from .eufy_roster import refresh_eufy_roster
+
+    refresh_eufy_roster()
+    return security_eufy_roster(response)
+
+
+@router.put("/eufy-roster/link", dependencies=[Depends(authorize_admin)])
+def security_save_eufy_roster_link(request: Request, response: Response, payload: dict[str, Any]) -> dict:
+    from .eufy_roster import save_eufy_roster_link
+
+    save_eufy_roster_link(str(payload.get("name") or ""), str(payload.get("reference") or ""),
+                         str(payload["person_entity"]) if payload.get("person_entity") else None,
+                         request_username(request))
+    return security_eufy_roster(response)
+
+
 @router.get("/dashboard", dependencies=[Depends(authorize_admin)])
 def security_dashboard(response: Response, day: date | None = None) -> dict[str, Any]:
     response.headers["Cache-Control"] = "private, no-store, max-age=0"

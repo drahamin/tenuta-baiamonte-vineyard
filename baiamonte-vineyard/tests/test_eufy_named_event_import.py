@@ -44,8 +44,11 @@ def test_native_event_sightings_deduplicate_by_event_and_name_without_fake_confi
     @contextmanager
     def transaction():
         yield None, Cursor()
+    from app.domains import eufy_roster
+
     monkeypatch.setattr(people, "transaction", transaction)
     monkeypatch.setattr(people, "estate_id", lambda: "estate")
+    monkeypatch.setattr(eufy_roster, "configured_eufy_labels", lambda: {})
     trigger = {"person_name": "Alice", "camera_entity_id": "camera.garage", "camera_name": "Garage",
                "detected_at": "2026-11-30T09:00:00+00:00", "eufy_event_id": "native-event", "ha_person_entity": "person.alice"}
     assert people._record_eufy_people([trigger], []) == 1
