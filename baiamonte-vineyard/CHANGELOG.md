@@ -1,3 +1,7 @@
+## 1.11.175
+
+- Show the latest valid TV weather reading per sensor and flag missing or older readings. Keep prior-day rain out of today’s total.
+
 ## 1.11.174
 
 - Show the latest vineyard screening and its weather timestamp on the TV. Flag expired data and keep recorded plans visible.

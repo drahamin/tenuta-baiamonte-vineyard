@@ -132,3 +132,32 @@ def test_tv_screening_uses_fresh_vineyard_weather_and_stops_when_it_expires(monk
     assert not expired["screening_evidence"]["current"]
     plan = {"status": "planned", "application_date": NOW.date(), "purpose": "Review recorded plan"}
     assert display_data.display_treatment_decision([plan], [stale], NOW.date(), NOW)["type"] == "recorded_plan"
+
+
+def test_tv_weather_keeps_per_sensor_clocks_and_excludes_yesterdays_rain():
+    from zoneinfo import ZoneInfo
+
+    now = datetime(2026, 12, 2, 23, 30, tzinfo=timezone.utc)
+    history = [
+        {"observed_at": "2026-12-02T22:55:00", "rain_mm": 3, "humidity_pct": 89},
+        {"observed_at": "2026-12-02T23:10:00", "temp_c": 4.8, "solar_wm2": 0},
+    ]
+    live = {"observed_at": now, "temp_c": None, "wind_kph": 3.6}
+    reports = {"metrics": {
+        "wind_kph": {"reported_at": now.replace(minute=28), "value": 3.6},
+        "temp_c": {"reported_at": now.replace(minute=15), "value": 5.0},
+        "pressure_hpa": {"reported_at": now.replace(hour=18), "value": 910},
+        "rain_mm": {"reported_at": now.replace(minute=8), "value": 0},
+    }}
+    current = display_data.display_current_weather(history, live, reports, now, ZoneInfo("Europe/Rome"))
+    assert current["temp_c"] == 5
+    assert current["humidity_pct"] == 89
+    assert current["wind_kph"] == 3.6
+    assert current["rain_mm"] == current["solar_wm2"] == 0
+    assert current["observed_at"] == now.replace(minute=28)
+    assert set(current["older_fields"]) == {"temp_c", "humidity_pct", "rain_mm", "solar_wm2"}
+    assert "pressure_hpa" not in current
+    del reports["metrics"]["rain_mm"]
+    current = display_data.display_current_weather(history, live, reports, now, ZoneInfo("Europe/Rome"))
+    assert "rain_mm" not in current
+    assert history[-1]["temp_c"] == 4.8 and history[0]["rain_mm"] == 3
