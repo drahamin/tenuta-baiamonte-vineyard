@@ -106,3 +106,29 @@ def test_recent_resolved_tv_alerts_are_bounded_and_strip_private_details(monkeyp
         {"title": "Processing issue", "resolved_at": NOW},
         {"title": "Weather station restored", "resolved_at": NOW},
     ]
+
+
+def test_tv_screening_uses_fresh_vineyard_weather_and_stops_when_it_expires(monkeypatch):
+    from app import intelligence
+
+    monkeypatch.setattr(intelligence, "closest_treatment_weather_learning", lambda _: None)
+    assessment = {
+        "id": "latest", "disease_code": "powdery_mildew", "disease_name": "Powdery mildew",
+        "risk_level": "low", "risk_score": 32, "assessed_at": NOW,
+        "input_snapshot": {"weather_latest_at": NOW.replace(minute=0), "weather_observation_count": 3, "temp_avg_c": 8},
+    }
+    stale = {**assessment, "id": "old", "risk_score": 90, "risk_level": "high", "disease_code": "botrytis",
+             "input_snapshot": {**assessment["input_snapshot"], "weather_latest_at": NOW.replace(hour=14)}}
+    incomplete = {**assessment, "id": "incomplete", "risk_score": 95, "risk_level": "high",
+                  "disease_code": "downy_mildew", "input_snapshot": {"weather_latest_at": NOW}}
+    current = display_data.display_treatment_decision([], [stale, incomplete, assessment], NOW.date(), NOW)
+    assert current["type"] == "monitor"
+    assert current["source_assessment_id"] == "latest"
+    assert current["screening_evidence"]["target_name"] == "Powdery mildew"
+    assert current["screening_evidence"]["expires_at"] == NOW.replace(hour=19)
+    expired = display_data.display_treatment_decision([], [assessment], NOW.date(), NOW.replace(hour=20))
+    assert expired["headline"] == "Screening update needed"
+    assert expired["window_start"] is None
+    assert not expired["screening_evidence"]["current"]
+    plan = {"status": "planned", "application_date": NOW.date(), "purpose": "Review recorded plan"}
+    assert display_data.display_treatment_decision([plan], [stale], NOW.date(), NOW)["type"] == "recorded_plan"

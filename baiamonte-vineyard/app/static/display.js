@@ -345,6 +345,34 @@ function cellarReadingReview(tanks){
   }).join('');
   return {count,rows:rows||'<div class="empty">No occupied vessels to review.</div>'};
 }
+let treatmentScreenTimer;
+function renderTodayTreatmentDecision(decision, weather){
+  clearTimeout(treatmentScreenTimer);
+  const expires=Date.parse(decision.screening_evidence?.expires_at||'');
+  if(decision.screening_evidence?.current&&Number.isFinite(expires)){
+    const delay=expires-Date.now();
+    if(delay>0)treatmentScreenTimer=setTimeout(()=>renderTodayTreatmentDecision(decision,weather),delay);
+    else decision={...decision,type:'insufficient_data',headline:'Screening update needed',timing_label:'Check assessment and weather',screening_evidence:{...decision.screening_evidence,current:false}};
+  }
+  const stamp=value=>value?new Date(value).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',timeZone:displayTimeZone}):'unavailable';
+  const evidence=decision.screening_evidence;
+  const planned=['recorded_plan','overdue_verification'].includes(decision.type);
+  const headline=decision.type==='monitor'?'Continue monitoring':decision.headline||'Waiting for screening evidence';
+  const times=evidence?[evidence.current?'Assessed '+stamp(evidence.assessed_at):'Last assessed '+stamp(evidence.assessed_at),'Screening weather '+stamp(evidence.weather_at)].join(' · '):'';
+  const detail=planned?decision.why:evidence?.current?[
+    evidence.target_name,`${decision.risk_level} risk`,
+    evidence.risk_score==null?'':`${fmt(evidence.risk_score)}/100`,
+    evidence.scouting_count?`${evidence.scouting_count} recent scouting observations`:'No recent scouting observations'
+  ].filter(Boolean).join(' · '):'Check the weather feed and latest field observations.';
+  replaceTvOverflowList('tvNextDecision',`<b>${esc(decision.timing_label||'Checking evidence')}</b><h3>${esc(tvRoleText(headline))}</h3>
+    <p>${esc(tvRoleText(detail))}</p>${times?`<p>${esc(times)}</p>`:''}<p>Agronomist review required</p>`);
+  const latest=$('tvDecisionWeatherTime');
+  latest.textContent=weather.observed_at?`Station reading · ${stamp(String(weather.observed_at).replace(' ','T').replace(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?)$/,'$1Z'))}`:'Station reading unavailable';
+  $('tvDecisionContext').innerHTML=[
+    ['Humidity',weather.humidity_pct,'%'],['Rain',weather.rain_mm,' mm'],
+    ['Wind',weather.wind_kph,' km/h'],['Soil',weather.soil_moisture_pct,'%']
+  ].map(([label,value,unit])=>`<span><small>${label}</small><b>${value==null?'—':fmt(value)+unit}</b></span>`).join('');
+}
 function renderEtnaDisplay(e){
   const activity=e.activity||{},active=Boolean(activity.active),status=$('tvEtnaStatus'),hero=$('tvEtnaHero'),events=e.seismic_events||[],notices=e.communications||[],camera=(e.webcams||[]).find(item=>item.available)||(e.webcams||[])[0],ash=e.ash_advisory||{},magnitudes=events.filter(item=>item.magnitude!=null).map(item=>Number(item.magnitude)).filter(Number.isFinite),maxMagnitude=magnitudes.length?Math.max(...magnitudes):null;
   hero.className=`tv-etna-hero ${active?'erupting':'monitoring'}`;
@@ -412,7 +440,7 @@ function render(d){
   $('tvSystemLights').innerHTML=serviceLights.map(item=>tvLight(item,'service')).join('')+networkLights.map(item=>tvLight(item,'network')).join('');
   $('tvPowerLights').innerHTML=powerLights.map(item=>tvLight(item,'power')).join('');
   renderTvUrgentFinding(d,dash);
-  const decision=d.next_treatment_decision||{};replaceTvOverflowList('tvNextDecision',`<b>${esc(decision.timing_label||'Checking evidence')}</b><h3>${esc(tvRoleText(decision.headline||'No current prediction'))}</h3><p>${esc(tvRoleText(decision.why||'Waiting for current treatment and weather data.'))}</p><p>${esc((decision.confidence||'Decision support')+' · Agronomist review required')}</p>`);$('tvDecisionContext').innerHTML=`<span><small>Humidity</small><b>${latest.humidity_pct==null?'—':fmt(latest.humidity_pct)+'%'}</b></span><span><small>Rain</small><b>${latest.rain_mm==null?'—':fmt(latest.rain_mm)+' mm'}</b></span><span><small>Wind / gust</small><b>${latest.wind_kph==null?'—':fmt(latest.wind_kph)+' / '+(latest.wind_gust_kph==null?'—':fmt(latest.wind_gust_kph))}</b></span><span><small>Soil</small><b>${latest.soil_moisture_pct==null?'—':fmt(latest.soil_moisture_pct)+'%'}</b></span>`;
+  renderTodayTreatmentDecision(d.next_treatment_decision||{},latest);
   renderIntelligenceAlerts(dash);
   $('vintageYear').textContent=year;
   $('vintageMetrics').innerHTML=metric('Estate plan',m.planned_kg==null?'—':`${fmt(m.planned_kg)} kg`,'recorded vineyard plan')+metric('Fruit received',m.total_fruit_received_kg==null?'—':`${fmt(m.total_fruit_received_kg)} kg`,`${fmt(m.estate_harvested_kg||0)} estate + ${fmt(m.purchased_fruit_kg||0)} purchased`)+metric('Estate complete',m.completion_pct==null?'—':`${fmt(m.completion_pct)}%`,'estate harvest against plan')+metric('Cellar',m.cellar_volume_l==null?'—':`${fmt(m.cellar_volume_l)} L`,'current vintage lots')+metric('Working crates',working.crates_15kg==null?'—':fmt(working.crates_15kg),'recorded + remaining-equivalent')+metric('750 ml bottles',working.bottle_equivalents==null?'—':fmt(working.bottle_equivalents),'equivalent output');

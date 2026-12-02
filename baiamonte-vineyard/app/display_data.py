@@ -10,7 +10,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -21,7 +21,7 @@ from .ha_auth import home_assistant_token
 from .ha_entities import build_power_indicators, camera_health_inventory, estate_utility_entities, find_baiamonte_media, find_lte_status, find_network_equipment, gw2000_metric_value, home_assistant_inventory, home_assistant_state_is_fresh, home_assistant_state_timestamp, merge_display_weather, network_operations_entities, resolve_gw2000_entities, solar_energy_summary
 from .service import estate_id, json_ready
 from .official_facts import authoritative_estate_facts
-from .intelligence import latest_cistern_level, predict_next_treatment
+from .intelligence import latest_cistern_level, predict_next_treatment, pressure_codes_for_crop
 from .domains.vineyard_visual import public_status as vineyard_visual_status
 from .process_control import process_controls
 from .process_runtime import processing_runtime_snapshot
@@ -164,6 +164,47 @@ def display_pressure_freshness(pressure: dict[str, Any], now: datetime | None = 
         ),
         "scouting_count": len(snapshot.get("scouting") or []),
         "leaf_wetness_available": snapshot.get("leaf_wetness_avg_pct") is not None,
+    }
+
+
+def display_treatment_decision(
+    treatments: list[dict[str, Any]],
+    assessments: list[dict[str, Any]],
+    today: date,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Keep the TV decision tied to the timestamps of its vineyard evidence."""
+    codes = set(pressure_codes_for_crop("vineyard")) - {"heat_stress"}
+    rows = [
+        (row, display_pressure_freshness(row, now))
+        for row in assessments
+        if row.get("disease_code") in codes and row.get("agronomist_status") != "rejected"
+    ]
+    fresh = [(row, evidence) for row, evidence in rows if evidence["current"]]
+    decision = predict_next_treatment(treatments, [row for row, _ in fresh], prediction_date=today)
+    if decision["type"] in {"recorded_plan", "overdue_verification"}:
+        return decision
+    if decision["type"] == "insufficient_data":
+        last = max(
+            (evidence for _, evidence in rows if evidence["assessed_at"]),
+            key=lambda evidence: evidence["assessed_at"],
+            default=None,
+        )
+        return {
+            **decision,
+            "headline": "Screening update needed" if last and not fresh else "Waiting for screening evidence",
+            "timing_label": "Check assessment and weather",
+            "screening_evidence": last and {**last, "current": False},
+        }
+    assessment, evidence = next(
+        (row, evidence) for row, evidence in fresh if row["disease_code"] == decision["target_code"]
+    )
+    return {
+        **decision,
+        "screening_evidence": {
+            **evidence, "target_name": assessment.get("disease_name"), "risk_score": assessment.get("risk_score"),
+            "expires_at": min(evidence["assessed_at"], evidence["weather_at"]) + timedelta(hours=2),
+        },
     }
 
 
@@ -1223,7 +1264,7 @@ def _build_display_payload(year: int | None = None) -> dict[str, Any]:
         "vineyard_cameras": home_assistant.get("vineyard_cameras", []),
         "system_status": tv_system_status(status),
         "communications": communications_display_payload(settings),
-        "next_treatment_decision": predict_next_treatment(planned_treatments, latest_pressure),
+        "next_treatment_decision": display_treatment_decision(planned_treatments, latest_pressure, estate_today),
         "dashboard": {
             "counts": {
                 "open_tasks": (fetch_one("SELECT COUNT(*) n FROM tasks WHERE estate_id=%s AND status IN ('planned','in_progress')", (estate_id(),)) or {"n": 0})["n"],
