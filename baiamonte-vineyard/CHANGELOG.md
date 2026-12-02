@@ -1,3 +1,8 @@
+## 1.11.170
+
+- Record retained, Eufy-classified person events in Security using the provider time and recording ID.
+- Persist named edge sightings only when a name timestamp matches the same camera's recognition event.
+
 ## 1.11.169
 
 - Replace the TV Work plan lists with a monthly calendar, category colors, timed-overlap markers, and an upcoming month preview.

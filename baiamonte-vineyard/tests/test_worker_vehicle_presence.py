@@ -95,7 +95,7 @@ def test_gate_and_doorbell_events_with_images_trigger_vehicle_screening():
     assert triggers[0]["event_types"] == ["motion"]
     assert triggers[1]["event_types"] == ["ringing"]
     assert triggers[2]["edge_vehicle_detected"] is True
-    assert triggers[2]["person_name"] == "Giancarlo"
+    assert "person_name" not in triggers[2]
 
 
 def test_vehicle_alerts_are_screened_anywhere_but_generic_motion_needs_a_relevant_view():

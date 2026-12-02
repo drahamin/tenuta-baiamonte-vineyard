@@ -128,3 +128,53 @@ def test_sightings_api_preserves_zero_and_honors_explicit_provider_availability(
     assert result["person:native"]["confidence_pct"] is None
     assert result["person:provided"]["confidence_pct"] == 82
     assert all("evidence" not in item for item in result.values())
+
+
+def test_retained_person_events_record_once_without_promoting_motion_or_inventing_names(monkeypatch):
+    now = datetime.now(timezone.utc).isoformat()
+    garage = {"source": "homebase_local", "device_name": "Garage", "start": now}
+    events = [
+        {**garage, "event_id": "night", "ai": {"categories": ["person"]}},
+        {**garage, "event_id": "night", "ai_categories": ["person"]},
+        {**garage, "event_id": "face", "ai_categories": ["face"]},
+        {**garage, "event_id": "motion", "ai_categories": ["motion"]},
+        {**garage, "event_id": "no-time", "start": "", "ai_categories": ["person"]},
+    ]
+    monkeypatch.setattr(security, "_camera_catalog", lambda: [{"entity_id": "camera.garage", "name": "Garage"}])
+    monkeypatch.setattr(security, "estate_id", lambda: "estate")
+    ids = set()
+
+    class Cursor:
+        rowcount = 0
+
+        def execute(self, sql, values):
+            assert "INSERT IGNORE INTO camera_security_events" in sql
+            assert "ended_at" in sql
+            assert values[5] == "buildings"
+            assert values[6] == values[7] == values[8]
+            self.rowcount = int(values[2] not in ids)
+            ids.add(values[2])
+
+    @contextmanager
+    def transaction():
+        yield None, Cursor()
+
+    monkeypatch.setattr(security, "transaction", transaction)
+    records = security._eufy_person_records([], events)
+    assert [r["eufy_event_id"] for r in records] == ["night", "face"]
+    assert all(not r["labels"] for r in records)
+    assert security._import_eufy_named_sightings([], records=records) == 0
+    assert security._save_eufy_person_recordings(records) == 2
+    assert security._save_eufy_person_recordings(records) == 0
+
+
+def test_edge_name_is_recorded_at_the_person_event_time_only():
+    when = datetime.now(timezone.utc) - timedelta(seconds=50)
+    garage = {"entity_id": "camera.garage", "name": "Garage", "person_name": "Sample person",
+              "person_name_at": (when + timedelta(seconds=8)).isoformat(),
+              "detections": {"recognized person": {"active": True, "last_changed": when.isoformat()}}}
+    assert intelligence._edge_named_person_trigger(garage)["detected_at"] == when.isoformat()
+    assert intelligence._edge_named_person_trigger({**garage, "person_name_at": ""}) is None
+    assert intelligence._edge_named_person_trigger({
+        **garage, "person_name_at": (when - timedelta(minutes=5)).isoformat(),
+    }) is None
