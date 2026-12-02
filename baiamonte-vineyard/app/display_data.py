@@ -21,7 +21,7 @@ from .ha_auth import home_assistant_token
 from .ha_entities import build_power_indicators, camera_health_inventory, estate_utility_entities, find_baiamonte_media, find_lte_status, find_network_equipment, gw2000_metric_value, home_assistant_inventory, home_assistant_state_is_fresh, home_assistant_state_timestamp, merge_display_weather, network_operations_entities, resolve_gw2000_entities, solar_energy_summary
 from .service import estate_id, json_ready
 from .official_facts import authoritative_estate_facts
-from .intelligence import latest_cistern_level, predict_next_treatment, whatsapp_phone_number_id
+from .intelligence import latest_cistern_level, predict_next_treatment
 from .domains.vineyard_visual import public_status as vineyard_visual_status
 from .process_control import process_controls
 from .process_runtime import processing_runtime_snapshot
@@ -760,28 +760,28 @@ def communications_display_payload(settings: Any | None = None) -> dict[str, Any
         "SUM(i.review_status IN ('new','processing')) new_total,"
         f"SUM(i.review_status='ready_for_review' AND {review_condition}) review_total,"
         "SUM(i.review_status='failed') failed_total "
-        "FROM intake_items i WHERE i.estate_id=%s AND i.source IN ('gmail','whatsapp','imessage') "
+        "FROM intake_items i WHERE i.estate_id=%s AND i.source IN ('gmail','whatsapp','imessage','codex') "
         "AND i.received_at>=NOW()-INTERVAL 24 HOUR GROUP BY i.source",
         (current_estate_id,),
     )
     counts = {str(row["source"]): row for row in count_rows}
     recent = fetch_all(
         "SELECT source,received_at,classification,review_status "
-        "FROM intake_items WHERE estate_id=%s AND source IN ('gmail','whatsapp') "
+        "FROM intake_items WHERE estate_id=%s AND source IN ('gmail','whatsapp','imessage','codex') "
         "AND review_status<>'archived' "
         "ORDER BY received_at DESC LIMIT 12",
         (current_estate_id,),
     )
     review_items = fetch_all(
         "SELECT i.source,i.received_at,i.classification,i.review_status "
-        "FROM intake_items i WHERE i.estate_id=%s AND i.source IN ('gmail','whatsapp') "
+        "FROM intake_items i WHERE i.estate_id=%s AND i.source IN ('gmail','whatsapp','imessage','codex') "
         f"AND {review_condition} "
         "ORDER BY FIELD(i.review_status,'failed','ready_for_review','processing','new'),i.received_at DESC LIMIT 8",
         (current_estate_id,),
     )
     events = fetch_all(
         "SELECT integration_name,status,event_type,occurred_at FROM integration_events "
-        "WHERE estate_id=%s AND integration_name IN ('gmail-mailbox','whatsapp-channel') "
+        "WHERE estate_id=%s AND integration_name IN ('gmail-mailbox','whatsapp-channel','gmail-intake','whatsapp-system') "
         "AND occurred_at>=NOW()-INTERVAL 7 DAY "
         "ORDER BY occurred_at DESC,id DESC LIMIT 80",
         (current_estate_id,),
@@ -789,31 +789,34 @@ def communications_display_payload(settings: Any | None = None) -> dict[str, Any
     latest_events: dict[str, dict[str, Any]] = {}
     latest_event_types: dict[tuple[str, str], dict[str, Any]] = {}
     for event in events:
-        latest_events.setdefault(str(event.get("integration_name") or ""), event)
+        if event.get("event_type") == "scheduled_sync":
+            latest_events.setdefault(str(event.get("integration_name") or ""), event)
         latest_event_types.setdefault((str(event.get("integration_name") or ""), str(event.get("event_type") or "")), event)
     failed_events = [event for event in latest_event_types.values() if event.get("status") == "failed"][:5]
     failed_intake = [item for item in review_items if item.get("review_status") == "failed"]
 
     channel_specs = (
-        ("gmail", "Gmail", bool(settings.gmail_address and settings.gmail_app_password), "gmail-mailbox"),
-        ("whatsapp", "WhatsApp", bool(settings.whatsapp_access_token and whatsapp_phone_number_id()), "whatsapp-channel"),
+        ("gmail", "Gmail intake", "gmail-intake"),
+        ("whatsapp", "System WhatsApp", "whatsapp-system"),
+        ("personal_whatsapp", "Personal WhatsApp", None),
+        ("imessage", "Apple Messages", None),
     )
     channels = []
-    for code, name, configured, integration_name in channel_specs:
+    for code, name, integration_name in channel_specs:
         latest = latest_events.get(integration_name) or {}
-        source_count = counts.get(code) or {}
-        if not configured:
-            state, detail = "off", "Not configured"
-        elif latest.get("status") == "failed":
-            state, detail = "red", "Latest action failed"
-        elif latest:
-            state, detail = "green", f"{int(source_count.get('total') or 0)} received in 24h"
+        if latest.get("status") == "failed":
+            state, value, detail = "red", "Failed", "Check Admin for processing errors"
+        elif latest.get("status") == "processed":
+            state, value, detail = "amber", "Job ran", "Source freshness unverified"
+        elif not integration_name:
+            state, value, detail = "amber", "Unverified", "No connector freshness data"
         else:
-            state, detail = "amber", "Configured · waiting for activity"
+            state, value, detail = "amber", "Unverified", "No recent job evidence"
         channels.append({
             "code": code,
             "name": name,
             "state": state,
+            "short_value": value,
             "detail": detail,
             "last_activity": latest.get("occurred_at"),
         })
