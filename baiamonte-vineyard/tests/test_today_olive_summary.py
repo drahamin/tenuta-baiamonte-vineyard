@@ -113,14 +113,13 @@ def test_tv_overflow_lists_scroll_on_today_intelligence_planning_etna_and_commun
     css = (ROOT / "app/static/display-extra.css").read_text(encoding="utf-8")
     assert "0:['tvTasks','tvNextDecision']" in javascript
     assert "2:['tvLabs','tvAlerts']" in javascript
-    assert "7:['tvPriorityTasks','tvUpcomingPlan','tvHospitalityPlan','tvCalendar']" in javascript
+    assert "if(screen===7)drawWorkCalendar()" in javascript
     assert "8:['tvCellarReadingReview']" in javascript
     assert "10:['tvEtnaNotices']" in javascript
     assert "11:['tvRecentCommunications','tvCommunicationReview','tvCommunicationAlerts']" in javascript
     assert "function scrollTvOverflowLists()" in javascript
     assert "replaceTvOverflowList('tvTasks',nextWork.map(" in javascript
     assert "todayCanonicalTasks=d.system_status?.planning?.work_items?.length" in javascript
-    assert "replaceTvOverflowList('tvUpcomingPlan',upcoming.map(" in javascript
     assert "replaceTvOverflowList('tvEtnaNotices',notices.length?notices.map(" in javascript
     assert "replaceTvOverflowList('tvRecentCommunications',recent.map(" in javascript
     assert "replaceTvOverflowList('tvLabs',labDecisionBrief(d.labs))" in javascript
@@ -132,7 +131,7 @@ def test_tv_overflow_lists_scroll_on_today_intelligence_planning_etna_and_commun
     assert "find(row=>!row.hidden&&row.getBoundingClientRect().top>top+2)" in javascript
     assert "node.scrollTop=next?Math.min(bottom,node.scrollTop+next.getBoundingClientRect().top-top):0" in javascript
     assert "item.nextAdvance=now+(next?5500:3200)" in javascript
-    assert ".planning-tv-grid .rows{display:block;height:calc(100% - 2.7vh);min-height:0;overflow:hidden}" in css
+    assert ".tv-month-events{display:grid" in css
     assert ".tv-etna-grid #tvEtnaNotices," in css
     assert ".communications-tv-grid .tv-communications-list{" in css
     assert ".intelligence-bottom #tvLabs," in css

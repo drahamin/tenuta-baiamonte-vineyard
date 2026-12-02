@@ -1,3 +1,8 @@
+## 1.11.169
+
+- Replace the TV Work plan lists with a monthly calendar, category colors, timed-overlap markers, and an upcoming month preview.
+- Show day-level on-estate presence and named Giancarlo sightings through the private kiosk feed.
+
 ## 1.11.168
 
 - Show recent laboratory samples across report dates in TV Intelligence, with the sample date on every card.

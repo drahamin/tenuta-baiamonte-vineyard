@@ -22,7 +22,7 @@ from .display_data import display_payload
 from .config import addon_version, get_settings, runtime_option
 from .db import close_connection_pool
 from .ha_auth import home_assistant_token
-from .domains.display_presence import display_presence, internal_presence_request
+from .domains.display_presence import calendar_presence_days, display_presence, internal_presence_request
 from .domains.camera_preview import PreviewBusy, main_doorbell_preview
 from .domains.camera_snapshot_evidence import saved_snapshot_evidence, snapshot_evidence, write_saved_snapshot, source_capture_value
 from .intelligence import CISTERN_SNAPSHOT_PATH, VINEYARD_VISUAL_SNAPSHOT_PATH
@@ -385,6 +385,14 @@ def estate_presence(request: Request, response: Response) -> dict:
         raise HTTPException(404, "Not found", headers={"Cache-Control": "no-store"})
     response.headers["Cache-Control"] = "private, no-store"
     return display_presence()
+
+
+@display_app.get("/api/work-calendar-presence")
+def work_calendar_presence(request: Request, response: Response) -> dict:
+    if not internal_presence_request(request):
+        raise HTTPException(404, "Not found", headers={"Cache-Control": "no-store"})
+    response.headers["Cache-Control"] = "private, no-store"
+    return calendar_presence_days(int(time.time()) // 60)
 
 
 @display_app.get("/api/cistern/snapshot")

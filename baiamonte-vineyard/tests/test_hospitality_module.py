@@ -123,8 +123,8 @@ def test_tv_work_plan_includes_scheduled_hospitality_without_guest_contact_data(
     backend = (ROOT / "app/display_data.py").read_text()
     display = (ROOT / "app/static/display.js").read_text()
     assert '"hospitality_events"' in backend
-    assert "hospitalityRows" in display
-    assert "tvHospitalityPlan" in display
+    assert "workCalendarItem(item.title,'hospitality',item.start_at,item.end_at)" in display
+    assert "currentWorkCalendar" in display
     query = backend.split('"hospitality_events"', 1)[1].split('),', 1)[0]
     assert "guest_email" not in query
     assert "guest_phone" not in query
