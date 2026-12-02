@@ -433,11 +433,17 @@ header{height:10vh;min-height:72px}main{height:81vh;padding-left:3.2vw;padding-r
 }
 .intelligence-bottom #tvLabs,
 .intelligence-alert-card #tvAlerts{
+  position:relative;
   height:auto;
   min-height:0;
   flex:1 1 auto;
   overflow:hidden;
 }
+.intelligence-alert-card #tvAlerts .tv-alert-resolved{color:var(--muted);padding:.42vh 0}
+.intelligence-alert-card #tvAlerts .tv-alert-resolved b,
+.intelligence-alert-card #tvAlerts .tv-alert-resolved time{color:inherit;font-weight:normal}
+.intelligence-alert-card #tvAlerts .tv-alert-resolved time{white-space:nowrap}
+.intelligence-alert-card #tvAlerts .tv-alert-resolved[hidden]{display:none}
 
 /* Keep the native TV header styles out of the compact risk cards. */
 .intelligence-grid .tv-pressure-grid .pressure{
@@ -480,8 +486,9 @@ header{height:10vh;min-height:72px}main{height:81vh;padding-left:3.2vw;padding-r
 }
 .tv-lab-sample>div{display:flex;justify-content:space-between;align-items:baseline;gap:.5vw}
 .tv-lab-sample>div b{font-size:1.15em}
-.tv-lab-sample>div span{color:var(--muted);text-align:right}
-.tv-lab-sample.review>div span{color:var(--gold)}
+.tv-lab-sample time{color:var(--muted);white-space:nowrap}
+.tv-lab-meta{color:var(--muted);text-align:right}
+.tv-lab-sample.review .tv-lab-review{color:var(--gold)}
 .tv-lab-sample p{display:flex;flex-wrap:wrap;gap:.13em .7em;margin:.22vh 0 0;color:var(--muted)}
 .tv-lab-sample p strong{white-space:nowrap;color:var(--cream)}
 .tv-lab-sample small{display:block;color:var(--muted);overflow-wrap:anywhere}

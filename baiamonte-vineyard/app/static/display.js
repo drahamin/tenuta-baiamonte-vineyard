@@ -38,11 +38,10 @@ function wakeTrafficFrame(kind){const frame=$(kind+'TrafficFrame');if(!frame)ret
 function wakeWeatherFrame(){const frame=$('weatherRadarFrame');if(!frame)return;try{frame.contentWindow.dispatchEvent(new Event('resize'));frame.contentDocument.dispatchEvent(new Event('visibilitychange'))}catch(_error){}}
 function setManagedFrameSource(frame,url,targetScreen){if(!frame)return;frame.dataset.src=url;if(document.documentElement.dataset.lowPower==='true'&&screen!==Number(targetScreen)){if(frame.getAttribute('src')!=='about:blank')frame.setAttribute('src','about:blank');return}if(frame.getAttribute('src')!==url)frame.setAttribute('src',url)}
 function manageLowPowerFrames(activeScreen){if(document.documentElement.dataset.lowPower!=='true')return;document.querySelectorAll('.app-map-host iframe[data-src]').forEach(frame=>{const frameScreen=Number(frame.closest('.screen')?.dataset.screen);if(frameScreen===Number(activeScreen)){if(frame.getAttribute('src')==='about:blank')frame.setAttribute('src',frame.dataset.src)}else if(frame.getAttribute('src')!=='about:blank'){frame.setAttribute('src','about:blank')}})}
-function show(index){const enabled=enabledScreens();screen=enabled.includes(Number(index))?Number(index):(enabled[0]??0);document.body.classList.toggle('tv-communications-active',screen===11);document.querySelectorAll('.screen').forEach(node=>node.classList.toggle('active',Number(node.dataset.screen)===screen));document.querySelectorAll('[data-go]').forEach(node=>node.classList.toggle('active',Number(node.dataset.go)===screen));manageLowPowerFrames(screen);if($('tvPageSelect'))$('tvPageSelect').value=String(screen);if(screen!==0&&pendingDisplayData){const payload=pendingDisplayData;pendingDisplayData=null;render(payload)}if(cameraScreens.includes(screen))refreshCameras();if(screen===5){refreshTraffic('adsb');setTimeout(()=>wakeTrafficFrame('adsb'),150)}if(screen===6){refreshTraffic('ais');setTimeout(()=>wakeTrafficFrame('ais'),150)}if(screen===9)setTimeout(wakeWeatherFrame,150);redraw();restoreTvFocus()}
+function show(index){const enabled=enabledScreens();screen=enabled.includes(Number(index))?Number(index):(enabled[0]??0);document.body.classList.toggle('tv-communications-active',screen===11);document.querySelectorAll('.screen').forEach(node=>node.classList.toggle('active',Number(node.dataset.screen)===screen));document.querySelectorAll('[data-go]').forEach(node=>node.classList.toggle('active',Number(node.dataset.go)===screen));manageLowPowerFrames(screen);if($('tvPageSelect'))$('tvPageSelect').value=String(screen);if(screen!==0&&pendingDisplayData){const payload=pendingDisplayData;pendingDisplayData=null;render(payload)}if(cameraScreens.includes(screen))refreshCameras();if(screen===5){refreshTraffic('adsb');setTimeout(()=>wakeTrafficFrame('adsb'),150)}if(screen===6){refreshTraffic('ais');setTimeout(()=>wakeTrafficFrame('ais'),150)}if(screen===9)setTimeout(wakeWeatherFrame,150);if(screen===2)fitResolvedAlerts();redraw();restoreTvFocus()}
 function moveScreen(direction){const enabled=enabledScreens(),position=Math.max(0,enabled.indexOf(screen));show(enabled[(position+direction+enabled.length)%enabled.length])}
 function schedule(){clearInterval(timer);timer=setInterval(()=>{if(!paused)moveScreen(1)},Math.max(10,cycleSeconds)*1000)}
-let intelligenceAlertNextAdvance=0,intelligenceAlertScrollInitialized=false,intelligenceAlertSignature='';
-const tvOverflowListIds={0:['tvTasks','tvNextDecision'],2:['tvLabs'],7:['tvPriorityTasks','tvUpcomingPlan','tvHospitalityPlan','tvCalendar'],8:['tvCellarReadingReview'],9:['tvWeatherStats','tvWeatherForecast'],10:['tvEtnaNotices'],11:['tvRecentCommunications','tvCommunicationReview','tvCommunicationAlerts']},tvOverflowScrollState=new Map();
+const tvOverflowListIds={0:['tvTasks','tvNextDecision'],2:['tvLabs','tvAlerts'],7:['tvPriorityTasks','tvUpcomingPlan','tvHospitalityPlan','tvCalendar'],8:['tvCellarReadingReview'],9:['tvWeatherStats','tvWeatherForecast'],10:['tvEtnaNotices'],11:['tvRecentCommunications','tvCommunicationReview','tvCommunicationAlerts']},tvOverflowScrollState=new Map();
 function replaceTvOverflowList(id,content){
   const node=$(id);if(!node)return;
   const item=tvOverflowScrollState.get(id)||{signature:'',nextAdvance:Date.now()+4500};
@@ -57,20 +56,35 @@ function scrollTvOverflowLists(){
     const bottom=Math.max(0,node.scrollHeight-node.clientHeight);node.classList.toggle('tv-overflow-scroll',bottom>2);
     if(bottom<=2){node.scrollTop=0;return}
     if(now<item.nextAdvance)return;
-    const rows=[...node.children],next=rows.find(row=>row.offsetTop-node.offsetTop>node.scrollTop+2),target=next?Math.min(bottom,Math.max(0,next.offsetTop-node.offsetTop)):0;
-    node.scrollTop=target;
+    const top=node.getBoundingClientRect().top;
+    const next=[...node.children].find(row=>!row.hidden&&row.getBoundingClientRect().top>top+2);
+    node.scrollTop=next?Math.min(bottom,node.scrollTop+next.getBoundingClientRect().top-top):0;
     item.nextAdvance=now+(next?5500:3200);
   });
 }
-function scrollIntelligenceAlerts(){
-  if(document.hidden||screen!==2)return;
-  const node=$('tvAlerts');
-  if(!node||node.scrollHeight<=node.clientHeight+2){if(node)node.scrollTop=0;return}
-  const now=Date.now();
-  if(now<intelligenceAlertNextAdvance)return;
-  const rows=[...node.children],next=rows.find(row=>row.offsetTop>node.scrollTop+2);
-  node.scrollTop=next?next.offsetTop:0;
-  intelligenceAlertNextAdvance=now+(next?6500:3500);
+function fitResolvedAlerts(){
+  const list=$('tvAlerts');
+  if(screen!==2||!list.clientHeight)return;
+  const history=[...list.querySelectorAll('.tv-alert-resolved')];
+  history.forEach(item=>{item.hidden=true});
+  for(const item of history){
+    item.hidden=false;
+    if(list.scrollHeight>list.clientHeight+1){
+      item.hidden=true;
+      break;
+    }
+  }
+}
+function renderIntelligenceAlerts(dashboard){
+  const active=(dashboard.alerts||[]).filter(item=>String(item.status||'open').toLowerCase()==='open');
+  const dateLabel=value=>value?new Date(value).toLocaleDateString([],{month:'short',day:'numeric',timeZone:displayTimeZone}):'';
+  const history=(dashboard.resolved_alerts||[]).map(item=>
+    `<div class="row tv-alert-resolved" hidden><div><b>${esc(item.title)}</b></div><time>Resolved ${esc(dateLabel(item.resolved_at))}</time></div>`
+  ).join('');
+  const open=active.map(item=>row(item.title,item.message,dateLabel(item.triggered_at),item.severity!=='info')).join('');
+  $('tvAlertCycleStatus').textContent=active.length?`${active.length} OPEN`:'CLEAR';
+  replaceTvOverflowList('tvAlerts',(open||'<div class="empty">No active alerts.</div>')+history);
+  fitResolvedAlerts();
 }
 function tvBatteryMetric(battery={}){
   const {soc_pct:soc,power_w:power,runtime_hours:runtime}=battery;
@@ -89,14 +103,17 @@ function tvBatteryMetric(battery={}){
 function labDecisionBrief(labs={}){
   const samples=labs.samples||[];
   if(!samples.length){$('tvLabDate').textContent='';return '<div class="empty">No laboratory samples recorded.</div>'}
-  const date=new Date(`${samples[0].lab_date}T12:00:00`).toLocaleDateString([],{day:'numeric',month:'short',year:'numeric'});
-  $('tvLabDate').textContent=`${date} · ${samples.length} ${samples.length===1?'sample':'samples'}`;
+  $('tvLabDate').textContent=`${samples.length} RECENT ${samples.length===1?'SAMPLE':'SAMPLES'}`;
   return samples.map(sample=>{
     const results=sample.results||[],status=sample.review_status||'',flagged=results.some(item=>['high','low','review'].includes(item.flag));
     const pending=Boolean(Number(sample.enologist_approval_required))&&!sample.approved_by&&Boolean(sample.decision_action);
     const review=status!=='closed'&&(Boolean(Number(sample.needs_review))||flagged||['reviewing','decision_needed','unreviewed'].includes(status)||pending);
     const summary=status==='closed'?'Review closed':review?'Review needed':status==='monitoring'?'Monitoring':'No review recorded';
-    return `<section class="tv-lab-sample ${review?'review':''}"><div><b>${esc(sample.sample_name||sample.sample_type||'Laboratory sample')}</b><span>${esc(summary)}</span></div><p>${results.slice(0,3).map(item=>`<span>${esc(item.analyte_name)} <strong>${esc(item.numeric_value==null?item.text_value||'—':fmt(item.numeric_value))} ${esc(item.unit||'')}</strong></span>`).join('')||'<span>No measured results recorded</span>'}${results.length>3?`<span>+${results.length-3} results</span>`:''}</p>${sample.decision_action&&!pending?`<small>${esc(sample.decision_action)}</small>`:''}${sample.next_check_at?`<small>Next check ${esc(communicationTime(sample.next_check_at))}</small>`:''}</section>`;
+    const sampleDate=new Date(`${sample.lab_date}T12:00:00Z`).toLocaleDateString([],{
+      day:'numeric',month:'short',timeZone:displayTimeZone,
+      ...(sample.lab_date?.slice(0,4)===String(new Date().getFullYear())?{}:{year:'numeric'}),
+    });
+    return `<section class="tv-lab-sample ${review?'review':''}"><div><b>${esc(sample.sample_name||sample.sample_type||'Laboratory sample')}</b><span class="tv-lab-meta"><time>${esc(sampleDate)}</time> · <span class="tv-lab-review">${esc(summary)}</span></span></div><p>${results.slice(0,3).map(item=>`<span>${esc(item.analyte_name)} <strong>${esc(item.numeric_value==null?item.text_value||'—':fmt(item.numeric_value))} ${esc(item.unit||'')}</strong></span>`).join('')||'<span>No measured results recorded</span>'}${results.length>3?`<span>+${results.length-3} results</span>`:''}</p>${sample.decision_action&&!pending?`<small>${esc(sample.decision_action)}</small>`:''}${sample.next_check_at?`<small>Next check ${esc(communicationTime(sample.next_check_at))}</small>`:''}</section>`;
   }).join('');
 }
 function setPaused(value){paused=Boolean(value);$('pause').textContent=paused?'▶':'Ⅱ';$('pause').setAttribute('aria-label',paused?'Resume rotation':'Pause rotation');$('pause').title=paused?'Resume rotation':'Pause rotation'}
@@ -367,7 +384,7 @@ function render(d){
   $('tvPowerLights').innerHTML=powerLights.map(item=>tvLight(item,'power')).join('');
   renderTvUrgentFinding(d,dash);
   const decision=d.next_treatment_decision||{};replaceTvOverflowList('tvNextDecision',`<b>${esc(decision.timing_label||'Checking evidence')}</b><h3>${esc(tvRoleText(decision.headline||'No current prediction'))}</h3><p>${esc(tvRoleText(decision.why||'Waiting for current treatment and weather data.'))}</p><p>${esc((decision.confidence||'Decision support')+' · Agronomist review required')}</p>`);$('tvDecisionContext').innerHTML=`<span><small>Humidity</small><b>${latest.humidity_pct==null?'—':fmt(latest.humidity_pct)+'%'}</b></span><span><small>Rain</small><b>${latest.rain_mm==null?'—':fmt(latest.rain_mm)+' mm'}</b></span><span><small>Wind / gust</small><b>${latest.wind_kph==null?'—':fmt(latest.wind_kph)+' / '+(latest.wind_gust_kph==null?'—':fmt(latest.wind_gust_kph))}</b></span><span><small>Soil</small><b>${latest.soil_moisture_pct==null?'—':fmt(latest.soil_moisture_pct)+'%'}</b></span>`;
-  const intelligenceAlerts=$('tvAlerts'),activeAlerts=(dash.alerts||[]).filter(item=>String(item.status||'open').toLowerCase()==='open').slice(0,8),alertSignature=activeAlerts.map(item=>item.id||`${item.title}:${item.triggered_at}`).join('|');intelligenceAlerts.innerHTML=activeAlerts.map(x=>row(x.title,x.message,new Date(x.triggered_at).toLocaleDateString([],{month:'short',day:'numeric',timeZone:displayTimeZone}),x.severity!=='info')).join('')||'<div class="empty positive">No active alerts.</div>';if(!intelligenceAlertScrollInitialized||alertSignature!==intelligenceAlertSignature){intelligenceAlertScrollInitialized=true;intelligenceAlertSignature=alertSignature;intelligenceAlerts.scrollTop=0;intelligenceAlertNextAdvance=Date.now()+6500}$('tvAlertCycleStatus').textContent=activeAlerts.length?`${activeAlerts.length} OPEN · REPEATING`:'CLEAR';
+  renderIntelligenceAlerts(dash);
   $('vintageYear').textContent=year;
   $('vintageMetrics').innerHTML=metric('Estate plan',m.planned_kg==null?'—':`${fmt(m.planned_kg)} kg`,'recorded vineyard plan')+metric('Fruit received',m.total_fruit_received_kg==null?'—':`${fmt(m.total_fruit_received_kg)} kg`,`${fmt(m.estate_harvested_kg||0)} estate + ${fmt(m.purchased_fruit_kg||0)} purchased`)+metric('Estate complete',m.completion_pct==null?'—':`${fmt(m.completion_pct)}%`,'estate harvest against plan')+metric('Cellar',m.cellar_volume_l==null?'—':`${fmt(m.cellar_volume_l)} L`,'current vintage lots')+metric('Working crates',working.crates_15kg==null?'—':fmt(working.crates_15kg),'recorded + remaining-equivalent')+metric('750 ml bottles',working.bottle_equivalents==null?'—':fmt(working.bottle_equivalents),'equivalent output');
   $('tvVintageSchedule').innerHTML=harvestRows.slice(0,3).map(item=>`<article class="${item.actual?'actual':'predicted'}"><div><span>${item.actual?'PICKED · ACTUAL':'HARVEST OUTLOOK'}</span><h3>${esc(item.name)}</h3></div><strong>${esc(tvHarvestDate(item))}</strong><small>${esc(tvHarvestGdd(item))}</small><i>${item.actual?'✓':item.confidence?esc(item.confidence):'MODEL'}</i></article>`).join('')||'<div class="empty">No harvest schedule is available yet.</div>';
@@ -457,7 +474,7 @@ async function refresh(force=false){
     $('offline').hidden=false;
   }finally{refreshInFlight=false}
 }
-document.querySelectorAll('[data-go]').forEach(button=>button.onclick=()=>show(button.dataset.go));$('previous').onclick=()=>moveScreen(-1);$('next').onclick=()=>moveScreen(1);$('pause').onclick=()=>setPaused(!paused);$('controlToggle').onclick=()=>toggleControlPanel();$('controlClose').onclick=()=>toggleControlPanel(false);$('tvPageSelect').onchange=event=>show(event.target.value);$('tvBrightness').oninput=event=>setMapBrightness(event.target.value,true);$('tvCycle').oninput=event=>setCycleSeconds(event.target.value,true);$('refreshNow').onclick=()=>refresh(true);$('controlReset').onclick=resetLocalControls;$('fullscreen').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();document.addEventListener('keydown',handleSamsungRemote,true);document.addEventListener('keyup',handleSamsungRemote,true);document.addEventListener('click',event=>{if(!$('tvControlPanel')?.contains(event.target))setTimeout(restoreTvFocus,0)});document.addEventListener('visibilitychange',()=>{if(!document.hidden){registerSamsungRemoteKeys();restoreTvFocus();refresh();refreshTvPresence();if(cameraScreens.includes(screen))refreshCameras();if(screen===5)refreshTraffic('adsb');if(screen===6)refreshTraffic('ais')}});document.querySelectorAll('.app-map-host iframe').forEach(bindFrameRemoteControls);window.addEventListener('resize',redraw);window.addEventListener('focus',restoreTvFocus);window.addEventListener('pageshow',()=>{registerSamsungRemoteKeys();restoreTvFocus()});registerSamsungRemoteKeys();restoreTvFocus();syncPageOptions();setMapBrightness(tvPreferences.mapBrightness??125);setCycleSeconds(tvPreferences.cycleSeconds??25);clock();setInterval(clock,document.documentElement.dataset.lowPower==='true'?15000:1000);refresh();refreshTvPresence();setInterval(refreshTvPresence,60000);setInterval(()=>refreshCameras(),60000);setInterval(()=>{if(screen===5)refreshTraffic('adsb');if(screen===6)refreshTraffic('ais')},60000);setInterval(()=>{if(!tvUrgentFindings.length)return;tvUrgentRotationIndex+=1;drawTvUrgentFindings()},12000);setInterval(()=>{if(document.hidden||screen!==2)return;todayMarkerPulse+=.55;redraw()},500);setInterval(()=>{if(document.hidden)return;scrollIntelligenceAlerts();scrollTvOverflowLists()},1000);
+document.querySelectorAll('[data-go]').forEach(button=>button.onclick=()=>show(button.dataset.go));$('previous').onclick=()=>moveScreen(-1);$('next').onclick=()=>moveScreen(1);$('pause').onclick=()=>setPaused(!paused);$('controlToggle').onclick=()=>toggleControlPanel();$('controlClose').onclick=()=>toggleControlPanel(false);$('tvPageSelect').onchange=event=>show(event.target.value);$('tvBrightness').oninput=event=>setMapBrightness(event.target.value,true);$('tvCycle').oninput=event=>setCycleSeconds(event.target.value,true);$('refreshNow').onclick=()=>refresh(true);$('controlReset').onclick=resetLocalControls;$('fullscreen').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();document.addEventListener('keydown',handleSamsungRemote,true);document.addEventListener('keyup',handleSamsungRemote,true);document.addEventListener('click',event=>{if(!$('tvControlPanel')?.contains(event.target))setTimeout(restoreTvFocus,0)});document.addEventListener('visibilitychange',()=>{if(!document.hidden){registerSamsungRemoteKeys();restoreTvFocus();refresh();refreshTvPresence();if(cameraScreens.includes(screen))refreshCameras();if(screen===5)refreshTraffic('adsb');if(screen===6)refreshTraffic('ais')}});document.querySelectorAll('.app-map-host iframe').forEach(bindFrameRemoteControls);window.addEventListener('resize',()=>{redraw();fitResolvedAlerts()});window.addEventListener('focus',restoreTvFocus);window.addEventListener('pageshow',()=>{registerSamsungRemoteKeys();restoreTvFocus()});registerSamsungRemoteKeys();restoreTvFocus();syncPageOptions();setMapBrightness(tvPreferences.mapBrightness??125);setCycleSeconds(tvPreferences.cycleSeconds??25);clock();setInterval(clock,document.documentElement.dataset.lowPower==='true'?15000:1000);refresh();refreshTvPresence();setInterval(refreshTvPresence,60000);setInterval(()=>refreshCameras(),60000);setInterval(()=>{if(screen===5)refreshTraffic('adsb');if(screen===6)refreshTraffic('ais')},60000);setInterval(()=>{if(!tvUrgentFindings.length)return;tvUrgentRotationIndex+=1;drawTvUrgentFindings()},12000);setInterval(()=>{if(document.hidden||screen!==2)return;todayMarkerPulse+=.55;redraw()},500);setInterval(()=>{if(document.hidden)return;scrollTvOverflowLists()},1000);
 
 const renderEtnaDisplayBase=renderEtnaDisplay
 renderEtnaDisplay=function(e){

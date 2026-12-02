@@ -1,3 +1,8 @@
+## 1.11.168
+
+- Show recent laboratory samples across report dates in TV Intelligence, with the sample date on every card.
+- Keep open alerts first and fill spare panel space with muted recently resolved alerts.
+
 ## 1.11.167
 
 - Match the approved communications kiosk layout with distinct channel icons, legible review and alert rows, and a compact counter strip in the existing Baiamonte theme.

@@ -26,7 +26,7 @@ def test_frontend_uses_one_visibility_aware_status_poll():
 
 def test_tv_background_scrolling_stops_when_hidden_and_runs_once_per_second():
     source = (ROOT / "app" / "static" / "display.js").read_text(encoding="utf-8")
-    assert "if(document.hidden)return;scrollIntelligenceAlerts();scrollTvOverflowLists()},1000)" in source
+    assert "if(document.hidden)return;scrollTvOverflowLists()},1000)" in source
 
 
 def test_scheduled_tv_refresh_does_not_rebuild_the_visible_today_page():
