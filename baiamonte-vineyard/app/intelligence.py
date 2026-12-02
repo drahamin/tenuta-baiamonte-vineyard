@@ -1709,6 +1709,27 @@ def _refresh_camera_snapshot_cache() -> dict[str, Any]:
     }
 
 
+def _edge_named_person_trigger(camera: dict[str, Any]) -> dict[str, Any] | None:
+    """An Eufy name must be reported next to that camera's identity event."""
+    detection = (camera.get("detections") or {}).get("recognized person") or {}
+    label = str(camera.get("person_name") or "").strip()
+    if not label or not detection.get("active") or re.fullmatch(r"stranger\d+|unknown|unrecognized", label, re.I):
+        return None
+    try:
+        observed, reported = [
+            datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
+            for value in (detection.get("last_changed"), camera.get("person_name_at"))
+        ]
+    except ValueError:
+        return None
+    if not observed.tzinfo or not reported.tzinfo or abs(observed - reported) > timedelta(minutes=2):
+        return None
+    if not timedelta(0) <= datetime.now(timezone.utc) - observed <= timedelta(hours=24):
+        return None
+    return {"camera_entity_id": camera["entity_id"], "camera_name": camera.get("name"),
+            "detected_at": observed.isoformat(), "person_name": label, "event_types": ["recognized person"]}
+
+
 def _worker_vehicle_event_triggers(
     camera_payload: dict[str, Any], configured_cameras: set[str] | None = None,
 ) -> list[dict[str, Any]]:
@@ -1743,7 +1764,6 @@ def _worker_vehicle_event_triggers(
             "event_image_entity_id": camera.get("event_image_entity_id"),
             "event_types": active,
             "detected_at": max(changed, default=""),
-            "person_name": camera.get("person_name") if "recognized person" in active else None,
             "edge_vehicle_detected": "vehicle" in active,
         })
     return result
@@ -1865,9 +1885,20 @@ def refresh_camera_awareness() -> dict[str, Any]:
     # Keep this local: access resolves Home Assistant people through this module,
     # so a module-level import would create a circular dependency at startup.
     from .access import people_profiles
+    from .domains.worker_vehicle_presence import _record_eufy_people, _tracked_profiles
+
+    profiles = people_profiles()
+    named = [trigger for camera in payload.get("cameras") or [] if (trigger := _edge_named_person_trigger(camera))]
+    named_people_saved = 0
+    if named:
+        named_profiles = {profile["person_entity"]: profile for profile in _tracked_profiles()}
+        for entity, profile in profiles.items():
+            if isinstance(profile, dict) and entity.startswith("person."):
+                named_profiles[entity] = {**named_profiles.get(entity, {}), **profile, "person_entity": entity}
+        named_people_saved = _record_eufy_people(named, list(named_profiles.values()))
     configured_vehicle_cameras = {
         str(entity_id)
-        for profile in people_profiles().values()
+        for profile in profiles.values()
         if profile.get("vehicle_tracking_enabled")
         for entity_id in [profile.get("vehicle_camera_entity"), *(profile.get("vehicle_camera_entities") or [])]
         if str(entity_id or "").startswith("camera.")
@@ -1884,6 +1915,7 @@ def refresh_camera_awareness() -> dict[str, Any]:
         "sleeping": payload.get("summary", {}).get("sleeping", 0),
         "confirmed_unavailable": len(confirmed_unavailable),
         "low_battery": len(active_battery_alerts),
+        "named_edge_people_saved": named_people_saved,
         "vehicle_event_triggers": vehicle_event_triggers,
         "wildlife_event_triggers": wildlife_event_triggers,
     }
