@@ -1,3 +1,7 @@
+## 1.11.173
+
+- Load TV maps on first use, retain one briefly on Pi kiosks, and reuse chart buffers and unchanged vineyard thumbnail markup.
+
 ## 1.11.172
 
 - Show saved Eufy Familiar Faces matches and their count above the remaining HomeBase roster entries in Admin Security.
