@@ -250,6 +250,36 @@ def test_two_parking_crops_match_different_human_references_without_using_the_ga
     golf = crop((18, 12, 62, 58))
     corsa = crop((88, 8, 145, 61))
     query = {0: crop((19, 13, 63, 59), 165), 1: crop((87, 9, 144, 62), 172)}
-    assert security._parking_crop_repeats(query, {"golf": [golf], "corsa": [corsa]}, set()) == {0: "golf", 1: "corsa"}
-    assert security._parking_crop_repeats({0: query[0], 1: query[0]}, {"golf": [golf], "corsa": [corsa]}, {"golf"}) == {}
-    assert security._parking_crop_repeats(query, {"golf": [golf]}, {"golf"}) == {}
+    references = {"golf": [golf], "corsa": [corsa]}
+    scores = security._parking_crop_scores(query, references)
+    assert security._parking_crop_repeats(scores, set()) == {0: "golf", 1: "corsa"}
+    duplicates = security._parking_crop_scores({0: query[0], 1: query[0]}, references)
+    assert security._parking_crop_repeats(duplicates, {"golf"}) == {}
+    assert security._parking_crop_scores(query, {"golf": [golf]}) == {}
+
+
+def test_parking_suggestion_requires_independent_crop_agreement_for_repeat_confirmation():
+    known = [{"id": "golf"}, {"id": "corsa"}]
+    corsa = {"reference_id": "corsa", "reference_confidence": .95,
+             "reference_features": ["wheel design", "lamp outline"]}
+    rows = [{"movement_state": "parked"} for _ in range(3)]
+    security._suggest_parking_matches(
+        rows, {0: corsa, 1: {**corsa, "reference_id": "golf"}}, known, {"corsa", "golf"},
+        crop_scores={0: [(25, "corsa"), (34, "golf")], 1: [(26, "corsa"), (38, "golf")]},
+    )
+    assert rows[0]["known_vehicle_id"] == "corsa"
+    assert rows[0]["_parking_reference_agreement"] is True
+    assert not rows[1]["_parking_reference_agreement"]
+    assert rows[2].get("known_vehicle_id") is None
+
+
+def test_review_queue_groups_only_repeated_parking_suggestions():
+    parked = {"movement_state": "parked", "camera_entity_id": "parking", "review_status": "unreviewed",
+              "known_vehicle_id": "corsa", "edge_event_types": ["identity_source:reviewed_vehicle_reference"]}
+    rows = [
+        {**parked, "id": "1"}, {**parked, "id": "2"},
+        {**parked, "id": "3", "known_vehicle_id": "golf"}, {**parked, "id": "4", "known_vehicle_id": None},
+        {**parked, "id": "5", "flagged": True}, {**parked, "id": "6", "movement_state": "entry"},
+        {**parked, "id": "7", "review_status": "confirmed"},
+    ]
+    assert security._security_review_groups(rows) == [["1", "2"], ["3"], ["4"], ["5"], ["6"]]

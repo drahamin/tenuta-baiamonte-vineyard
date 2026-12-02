@@ -39,7 +39,7 @@ function renderSecurityWorkspace(data){
   const checks=data.camera_checks||[],latest=checks.map(row=>row.checked_at).filter(Boolean).sort().at(-1),processAt=data.analysis_process?.occurred_at,status=$('securityActionStatus');
   if(status&&['Ready','Loading the selected ledger day…'].includes(status.textContent)){status.textContent=latest?`Last camera analysis ${timeLabel(latest)}`:processAt?`Camera sync ${timeLabel(processAt)} · no analyzed frame`:'No completed camera analysis yet'}
   renderSecurityMovements(data.movements||[]);
-  renderSecurityReviewQueue(data.movements||[]);
+  renderSecurityReviewQueue(data.movements||[],data.review_groups);
   renderSecurityPersonSightings(data.recent_recognized_sightings||[],data.day);
   renderKnownVehicles(data.known_vehicles||[],summary);
   renderSecurityCameras(data.cameras||[],data.camera_catalog||[]);
@@ -79,11 +79,17 @@ function renderSecurityMovements(rows){
   list.innerHTML=rows.map(securityMovementMarkup).join('');bindSecurityMovements(list);
 }
 
-function renderSecurityReviewQueue(rows){
-  const reviewRows=rows.filter(row=>!['confirmed','rejected'].includes(String(row.review_status||'').toLowerCase())),list=$('securityReviewList');
-  $('securityReviewCount').textContent=`${reviewRows.length} open`;
-  if(!reviewRows.length){list.className='security-movement-list empty security-clear-state';list.innerHTML='<b>Review queue clear</b><span>New vehicle findings will appear here before they teach the known-car registry.</span>';return}
-  list.className='security-movement-list security-review-list';list.innerHTML=reviewRows.map(securityMovementMarkup).join('');bindSecurityMovements(list);
+function renderSecurityReviewQueue(rows,groups){
+  const byId=new Map(rows.map(row=>[row.id,row]));
+  const reviewGroups=(groups||rows.filter(row=>row.review_status==='unreviewed').map(row=>[row.id]))
+    .map(ids=>ids.map(id=>byId.get(id)).filter(Boolean)).filter(group=>group.length);
+  const list=$('securityReviewList');
+  $('securityReviewCount').textContent=`${reviewGroups.length} open`;
+  if(!reviewGroups.length){list.className='security-movement-list empty security-clear-state';list.innerHTML='<b>Review queue clear</b><span>New vehicle findings will appear here before they teach the known-car registry.</span>';return}
+  list.className='security-movement-list security-review-list';list.innerHTML=reviewGroups.map(([first,...repeats])=>`${securityMovementMarkup(first)}${repeats.length
+    ?`<details><summary>${repeats.length} more sightings with this suggested match</summary>${repeats.map(securityMovementMarkup).join('')}</details>`:''
+    }`).join('');
+  bindSecurityMovements(list);
 }
 
 function renderKnownVehicles(rows,summary){

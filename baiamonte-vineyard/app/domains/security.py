@@ -622,7 +622,9 @@ def _parking_vehicle_crops(image: bytes, rows: list[dict[str, Any]]) -> dict[int
     return crops
 
 
-def _reviewed_parking_references(camera: str, known_ids: set[str], observed_at: datetime | None = None) -> dict[str, list[bytes]]:
+def _reviewed_parking_references(
+    camera: str, known_ids: set[str], observed_at: datetime | None = None, *, samples_per_vehicle: int = 2,
+) -> dict[str, list[bytes]]:
     """Read a small set of distinct, human-confirmed crops from the same camera."""
     if not known_ids:
         return {}
@@ -651,7 +653,7 @@ def _reviewed_parking_references(camera: str, known_ids: set[str], observed_at: 
             vehicle_id, evidence_id = str(item["known_vehicle_id"]), str(item["evidence_id"])
             direction = str(item.get("front_direction") or "unclear")
             views = references.get(vehicle_id, [])
-            if vehicle_id not in known_ids or evidence_id in seen or len(views) >= 2:
+            if vehicle_id not in known_ids or evidence_id in seen or len(views) >= samples_per_vehicle:
                 continue
             if (not views and len(references) >= 4) or (prefer_variety and direction in directions.get(vehicle_id, set())):
                 continue
@@ -702,7 +704,7 @@ def _read_parking_appearances(
         "Confidence for a reference means that the specific vehicles match."
     )}]
     for label, vehicle_id in reference_ids.items():
-        for reference in references[vehicle_id]:
+        for reference in references[vehicle_id][:2]:
             content.append({"type": "input_text", "text": f"Human-reviewed reference {label}"})
             content.append({"type": "input_image", "image_url": f"data:image/jpeg;base64,{base64.b64encode(reference).decode('ascii')}", "detail": "high"})
     for index, crop in crops.items():
@@ -751,9 +753,9 @@ def _parking_crop_signature(content: bytes) -> tuple[float, Image.Image] | None:
         return None
 
 
-def _parking_crop_repeats(
-    crops: dict[int, bytes], references: dict[str, list[bytes]], gate_arrivals: set[str],
-) -> dict[int, str]:
+def _parking_crop_scores(
+    crops: dict[int, bytes], references: dict[str, list[bytes]],
+) -> dict[int, list[tuple[float, str]]]:
     signatures = {
         vehicle_id: [signature for img in images if (signature := _parking_crop_signature(img))]
         for vehicle_id, images in references.items()
@@ -761,17 +763,25 @@ def _parking_crop_repeats(
     signatures = {vehicle_id: values for vehicle_id, values in signatures.items() if values}
     if len(signatures) < 2:
         return {}
-    matches = {}
+    scores = {}
     for index, content in crops.items():
         signature = _parking_crop_signature(content)
         if signature is None:
             continue
         aspect, tile = signature
-        scored = sorted(
+        scores[index] = sorted(
             (min(ImageStat.Stat(ImageChops.difference(tile, template)).mean[0] + abs(aspect - ratio) * 10
                  for ratio, template in templates), vehicle_id)
             for vehicle_id, templates in signatures.items()
         )
+    return scores
+
+
+def _parking_crop_repeats(
+    scores: dict[int, list[tuple[float, str]]], gate_arrivals: set[str],
+) -> dict[int, str]:
+    matches = {}
+    for index, scored in scores.items():
         distance, vehicle_id = scored[0]
         # A verified gate arrival can support a close visual match. A gate
         # arrival alone cannot identify either of two overlapping vehicles.
@@ -784,6 +794,7 @@ def _parking_crop_repeats(
 def _suggest_parking_matches(
     rows: list[dict[str, Any]], appearances: dict[int, dict[str, Any]], known: list[dict[str, Any]],
     reviewed_ids: set[str] | None = None, repeats: dict[int, str] | None = None,
+    crop_scores: dict[int, list[tuple[float, str]]] | None = None,
 ) -> None:
     reviewed_ids = reviewed_ids or set()
     repeats = repeats or {}
@@ -816,6 +827,12 @@ def _suggest_parking_matches(
         distinct = {str(feature).casefold() for feature in features} & _REFERENCE_FEATURES if isinstance(features, list) else set()
         if reference_id in reviewed_ids and reference_id in known_by_id and confidence >= 90 and len(distinct) >= 2:
             if reference_id not in exact_ids and reference_id not in repeated_ids:
+                scores = (crop_scores or {}).get(index)
+                if scores and row.get("movement_state") == "parked":
+                    distance, best_id = scores[0]
+                    row["_parking_reference_agreement"] = (
+                        best_id == reference_id and distance <= 41 and scores[1][0] - distance >= 7
+                    )
                 proposals.setdefault(reference_id, []).append((row, confidence, True))
             continue
 
@@ -944,21 +961,24 @@ def _save_analysis(
     crops = _parking_vehicle_crops(image, rows) if parking else {}
     if parking:
         known_ids = set(known_candidates)
-        recent_references = _reviewed_parking_references(camera, known_ids, observed_at) if crops else {}
+        recent_references = (
+            _reviewed_parking_references(camera, known_ids, observed_at, samples_per_vehicle=4) if crops else {}
+        )
         gate_arrivals = {str(item["known_vehicle_id"]) for item in _verified_gate_arrivals(observed_at)} if crops else set()
-        repeats = _parking_crop_repeats({
+        crop_scores = _parking_crop_scores({
             index: crop for index, crop in crops.items() if rows[index].get("movement_state") == "parked"
             and not rows[index].get("_exact_plate_identity") and not (
                 _review_plate_key(rows[index].get("license_plate")) and _percent(rows[index].get("plate_confidence")) >= 70
             )
-        }, recent_references, gate_arrivals)
+        }, recent_references)
+        repeats = _parking_crop_repeats(crop_scores, gate_arrivals)
         remaining = {index: crop for index, crop in crops.items() if index not in repeats}
         references = {}
         if remaining:
             references = recent_references if len(recent_references) >= 2 else _reviewed_parking_references(camera, known_ids)
             references = dict(sorted(references.items(), key=lambda item: item[0] not in gate_arrivals))
         appearances = _read_parking_appearances(dict(list(remaining.items())[:6]), references)
-        _suggest_parking_matches(rows, appearances, list(known_candidates.values()), set(references), repeats)
+        _suggest_parking_matches(rows, appearances, list(known_candidates.values()), set(references), repeats, crop_scores)
     crop_evidence = {
         index: archive_camera_frame(
             crop, content_type="image/jpeg", camera_entity_id=camera, observation_zone=zone,
@@ -1001,7 +1021,8 @@ def _save_analysis(
             reviewer = "automatic_known_vehicle" if review_status == "confirmed" else None
             if (
                 parking and movement == "parked" and index in crop_evidence and crop_evidence[index]
-                and row.get("_parking_crop_repeat") and known_vehicle_id in reviewed_parking_ids
+                and (row.get("_parking_crop_repeat") or row.get("_parking_reference_agreement"))
+                and known_vehicle_id in reviewed_parking_ids
                 and known_vehicle and not known_vehicle.get("flagged")
             ):
                 review_status, reviewer = "confirmed", "automatic_parking_repeat"
@@ -1061,6 +1082,8 @@ def _save_analysis(
                 event_types.append("identity_source:reviewed_vehicle_reference")
             if row.get("_parking_crop_repeat"):
                 event_types.append("identity_source:parking_crop_repeat")
+            if row.get("_parking_reference_agreement") and reviewer == "automatic_parking_repeat":
+                event_types.append("identity_source:parking_reference_agreement")
             if parking and known_vehicle_id in gate_arrivals:
                 event_types.append("identity_context:verified_gate_arrival")
             cursor.execute(
@@ -1254,14 +1277,16 @@ def refresh_estate_vehicle_security(
         with concurrent.futures.ThreadPoolExecutor(max_workers=min(3, len(selected_sources))) as executor:
             results.extend(executor.map(analyze_source, selected_sources))
     archive_sources = [source for source in sources if source["source_role"] in GATE_ROLES] if triggers else sources
-    if archive_sources and not gate_covered:
-        stored_frames = _unseen_stored_security_frames(token, archive_sources, limit=4, diagnostics=homebase, events=stored_events)
+    if archive_sources:
+        # A handled live event only covers that frame. Saved gate events may
+        # contain a different arrival or departure that never reached HA.
+        stored_frames = _unseen_stored_security_frames(
+            token, archive_sources, limit=2 if gate_covered else 4, diagnostics=homebase, events=stored_events,
+        )
         for source, image, content_type, trigger in stored_frames:
             try:
                 result = _save_analysis(source, image, content_type, trigger)
                 results.append(result)
-                if source["source_role"] in GATE_ROLES:
-                    gate_covered |= bool(result.get("updated") or result.get("screened") or result.get("duplicate"))
             except Exception as error:
                 results.append({"updated": False, "camera": source["camera_entity_id"], "reason": f"Retained frame failed: {type(error).__name__}"})
 
@@ -1413,6 +1438,20 @@ def _verified_gate_arrivals(observed_at: datetime) -> list[dict[str, Any]]:
     return _parking_gate_candidates(sightings)
 
 
+def _security_review_groups(rows: list[dict[str, Any]]) -> list[list[str]]:
+    groups: dict[tuple, list[str]] = {}
+    for row in rows:
+        if row.get("review_status") != "unreviewed":
+            continue
+        key = (row["id"],)
+        if (row.get("movement_state") == "parked" and row.get("known_vehicle_id")
+                and not row.get("flagged") and not row.get("license_plate")
+                and "identity_source:reviewed_vehicle_reference" in (row.get("edge_event_types") or [])):
+            key = (row.get("camera_entity_id"), row["known_vehicle_id"])
+        groups.setdefault(key, []).append(row["id"])
+    return list(groups.values())
+
+
 @router.get("/dashboard", dependencies=[Depends(authorize_admin)])
 def security_dashboard(response: Response, day: date | None = None) -> dict[str, Any]:
     response.headers["Cache-Control"] = "private, no-store, max-age=0"
@@ -1434,6 +1473,7 @@ def security_dashboard(response: Response, day: date | None = None) -> dict[str,
         observed = row.get("observed_at")
         if isinstance(observed, datetime):
             row["observed_at"] = observed.replace(tzinfo=timezone.utc).astimezone(ROME)
+    review_groups = _security_review_groups(rows)
     entries = sum(row.get("movement_state") == "entry" and row.get("review_status") != "rejected" for row in rows)
     exits = sum(row.get("movement_state") == "exit" and row.get("review_status") != "rejected" for row in rows)
     known = _known_vehicle_candidates()
@@ -1477,7 +1517,7 @@ def security_dashboard(response: Response, day: date | None = None) -> dict[str,
             "known_staff": sum(bool(row.get("staff_person_entity")) for row in rows),
             "plates": sum(bool(row.get("license_plate")) for row in rows),
             "flagged": sum(bool(row.get("flagged")) for row in rows),
-            "needs_review": sum(row.get("review_status") == "unreviewed" for row in rows),
+            "needs_review": len(review_groups),
             "known_vehicles": len(known),
             "known_flagged": sum(bool(row.get("flagged")) for row in known),
             "known_observations": sum(int(row.get("confirmed_observations") or 0) for row in known),
@@ -1487,7 +1527,7 @@ def security_dashboard(response: Response, day: date | None = None) -> dict[str,
             "recent_recognized_sightings": len(recognized_sightings),
             "camera_events": camera_event_count,
         },
-        "movements": rows, "cameras": cameras, "camera_catalog": camera_catalog,
+        "movements": rows, "review_groups": review_groups, "cameras": cameras, "camera_catalog": camera_catalog,
         "recent_recognized_sightings": recognized_sightings,
         "camera_audit": _camera_configuration_audit(cameras, camera_catalog),
         "camera_checks": list(latest_by_camera.values()),

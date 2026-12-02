@@ -362,6 +362,12 @@ def test_parking_triggers_do_not_prevent_gate_archive_or_fallback(monkeypatch):
     ])
     assert searched == [gate]
     assert [row["camera"] for row in outcome["results"]] == ["parking", "gate"]
+    searched.clear()
+    outcome = security.refresh_estate_vehicle_security(event_triggers=[
+        {"camera_entity_id": "gate", "event_image_entity_id": "image.gate"},
+    ])
+    assert searched == [gate]
+    assert [row["camera"] for row in outcome["results"]] == ["gate"]
 
 
 def test_review_loads_sibling_detections_from_the_exact_camera_capture(monkeypatch):

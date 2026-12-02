@@ -128,3 +128,25 @@ def test_gui_presence_uses_shared_projection_and_requires_admin(monkeypatch):
         result = client.get("/api/v1/estate-presence")
         assert result.json() == {"current": [{"name": "Anna"}]}
         assert result.headers["Cache-Control"] == "private, no-store"
+
+
+def test_presence_keeps_first_vehicle_and_sighting_span_separate_from_gate_times():
+    golf_arrival = car("giancarlo", 155, "entry", "rear_gate")
+    parking_before_gate = car("vincenzo", 160, vehicle_id="corsa")
+    corsa_arrival = car("vincenzo", 150, "entry", "front_gate", "corsa")
+    corsa_exit = car("vincenzo", 13, "exit", "front_gate", "corsa")
+    newest_golf = car("giancarlo", 8)
+    suggestion = {**car("giancarlo", 4), "review_status": "unreviewed"}
+    rows = project_presence(NOW, {}, {}, [], [
+        parking_before_gate, golf_arrival, corsa_arrival, corsa_exit, newest_golf, suggestion,
+    ])
+    golf, corsa = rows
+    assert golf["name"] == "Giancarlo" and golf["primary_vehicle"]
+    assert golf["arrived_at"] == golf_arrival["observed_at"].isoformat()
+    assert golf["first_seen_at"] == golf["arrived_at"]
+    assert golf["last_seen_at"] == newest_golf["observed_at"].isoformat()
+    assert not corsa["primary_vehicle"]
+    assert corsa["first_seen_at"] == parking_before_gate["observed_at"].isoformat()
+    assert corsa["departed_at"] == corsa["last_seen_at"] == corsa_exit["observed_at"].isoformat()
+    fallback = project_presence(NOW, {}, {}, [], [parking_before_gate, newest_golf])[0]
+    assert fallback["name"] == "Vincenzo" and fallback["primary_vehicle"] and fallback["arrived_at"] is None
