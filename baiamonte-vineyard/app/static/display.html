@@ -116,15 +116,21 @@
       </div>
     </section>
     <section class="screen planning-screen" data-screen="7">
-      <div class="section-lead"><p>ESTATE SCHEDULE</p><h1>Today & the next seven days</h1><span class="camera-note">Operations, hospitality, treatments, appointments and shared reminders in one live plan</span></div>
-      <div id="tvPlanningStatus" class="tv-system-lights"></div>
-      <div class="metrics planning-metrics" id="tvPriorityMetrics"></div>
+      <div class="section-lead"><h1 id="tvWorkMonth">Estate calendar</h1><span id="tvWorkCalendarSource" class="camera-note"></span></div>
       <div id="tvPlanningContext" class="tv-context-rail" aria-label="Current estate context"></div>
-      <div class="planning-tv-grid">
-        <article class="card planning-card planning-now"><div class="card-head"><h2>Act now</h2><span>OVERDUE · TODAY · HIGH PRIORITY</span></div><div id="tvPriorityTasks" class="rows"></div></article>
-        <article class="card planning-card planning-week"><div class="card-head"><h2>Next seven days</h2><span>FIELD · CELLAR · TREATMENTS</span></div><div id="tvUpcomingPlan" class="rows"></div></article>
-        <article class="card planning-card planning-hospitality"><div class="card-head"><h2>Hospitality</h2><span>TASTINGS · DINNERS · APPOINTMENTS</span></div><div id="tvHospitalityPlan" class="rows"></div></article>
-        <article class="card planning-card planning-calendar"><div class="card-head"><h2>Calendar & reminders</h2><span>SHARED ESTATE SCHEDULE</span></div><div id="tvCalendar" class="rows"></div></article>
+      <div class="planning-tv-grid tv-work-board">
+        <article class="card tv-work-month">
+          <div class="tv-work-legend">
+            <span class="kind-work">Estate work</span><span class="kind-hospitality">Hospitality</span>
+            <span class="kind-field">Field outlook</span><span class="kind-shared">Calendar &amp; reminders</span>
+            <span id="tvWorkPresenceLegend" hidden><i class="tv-calendar-dot presence"></i> Presence <i class="tv-calendar-dot giancarlo"></i> Giancarlo</span>
+          </div>
+          <div id="tvWorkMonthGrid" class="tv-month-grid" aria-label="Month calendar"></div>
+        </article>
+        <aside class="tv-work-side">
+          <article class="card tv-work-attention"><div class="card-head"><h2>Needs attention</h2></div><div id="tvWorkAttention"></div><p id="tvWorkOverlapDays"></p></article>
+          <article class="card tv-work-next"><div class="card-head"><h2 id="tvWorkNextMonth">Next month</h2></div><div id="tvWorkNextGrid"></div><p id="tvWorkNextItem"></p></article>
+        </aside>
       </div>
     </section>
     <section class="screen" data-screen="8">
@@ -175,6 +181,7 @@
   <script src="assets/assets/wine-vessels.js?v=__ASSET_VERSION__"></script>
   <script src="assets/weather-effects.js?v=__ASSET_VERSION__"></script>
   <script src="assets/assets/estate-presence.js?v=__ASSET_VERSION__"></script>
+  <script src="assets/assets/tv-work-calendar.js?v=__ASSET_VERSION__"></script>
   <script src="assets/display.js?v=__ASSET_VERSION__"></script>
 </body>
 </html>

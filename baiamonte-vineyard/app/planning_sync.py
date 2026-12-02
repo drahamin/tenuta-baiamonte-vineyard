@@ -631,10 +631,43 @@ def _merge_calendar_events(google_events: list[dict[str, Any]], operational_even
     return sorted(merged.values(), key=lambda row: (str(row.get("start") or ""), str(row.get("summary") or "")))[:200]
 
 
-def planning_view() -> dict[str, Any]:
+def planning_view(*, display_month: bool = False) -> dict[str, Any]:
     checkpoint = fetch_one("SELECT last_success_at,last_attempt_at,last_error,metadata FROM sync_checkpoints WHERE estate_id=%s AND integration_name='google-planning'", (estate_id(),)) or {}
-    google_events = fetch_all("SELECT source_entity,title summary,description,location,starts_at start,ends_at end,'google_calendar' kind FROM external_planning_items WHERE estate_id=%s AND source_type='calendar' AND active=1 AND (ends_at IS NULL OR ends_at>=NOW()-INTERVAL 1 DAY) ORDER BY starts_at LIMIT 80", (estate_id(),))
-    events = _merge_calendar_events(google_events, _operational_calendar_events())
+    if display_month:
+        google_events = fetch_all(
+            "SELECT source_entity,title summary,description,location,starts_at start,ends_at end,"
+            "'google_calendar' kind,raw_payload FROM external_planning_items "
+            "WHERE estate_id=%s AND source_type='calendar' AND active=1 "
+            "AND COALESCE(ends_at,starts_at)>=DATE_FORMAT(CURDATE(),'%%Y-%%m-01')-INTERVAL 7 DAY "
+            "ORDER BY starts_at LIMIT 120",
+            (estate_id(),),
+        )
+        for item in google_events:
+            try:
+                raw = json.loads(item.pop("raw_payload") or "{}")
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(raw, dict):
+                continue
+            for key in ("start", "end"):
+                value = _value(raw.get(key))
+                if isinstance(value, str):
+                    item[key] = value
+            item["all_day"] = isinstance(item.get("start"), str) and len(item["start"]) == 10
+    else:
+        google_events = fetch_all("SELECT source_entity,title summary,description,location,starts_at start,ends_at end,'google_calendar' kind FROM external_planning_items WHERE estate_id=%s AND source_type='calendar' AND active=1 AND (ends_at IS NULL OR ends_at>=NOW()-INTERVAL 1 DAY) ORDER BY starts_at LIMIT 80", (estate_id(),))
+    operational = _operational_calendar_events()
+    if display_month:
+        month_start = date.today().replace(day=1) - timedelta(days=7)
+        operational = [item for item in operational if (item.get("end") or item["start"]) >= month_start]
+        # Keep separate timed appointments with the same title and date. The TV
+        # only merges identical occurrences when it combines its data sources.
+        events = sorted(
+            (event for event in [*google_events, *operational] if event.get("kind") != "recorded_labor"),
+            key=lambda event: str(event.get("start") or ""),
+        )[:200]
+    else:
+        events = _merge_calendar_events(google_events, operational)
     items = fetch_all("SELECT source_entity,title summary,description,due_at due,item_status status FROM external_planning_items WHERE estate_id=%s AND source_type='todo' AND active=1 ORDER BY item_status='completed',due_at IS NULL,due_at,title LIMIT 80", (estate_id(),))
     try:
         metadata = json.loads(checkpoint.get("metadata") or "{}")

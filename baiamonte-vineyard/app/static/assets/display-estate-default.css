@@ -25,7 +25,6 @@ html[data-page-set="estate-default"] .card{
 html[data-page-set="estate-default"] .dashboard-grid,
 html[data-page-set="estate-default"] .split,
 html[data-page-set="estate-default"] .intelligence-grid,
-html[data-page-set="estate-default"] .planning-tv-grid,
 html[data-page-set="estate-default"] .cellar-tv-grid,
 html[data-page-set="estate-default"] .weather-tv-grid,
 html[data-page-set="estate-default"] .tv-etna-grid,
@@ -42,9 +41,7 @@ html[data-page-set="estate-default"] .tv-tank-grid{grid-template-columns:repeat(
 @media(min-width:1800px){
   html[data-page-set="estate-default"] .today-tv-metrics{grid-template-columns:repeat(5,1fr)}
   html[data-page-set="estate-default"] .dashboard-grid{grid-template-columns:1.25fr .9fr 1fr 1fr}
-  html[data-page-set="estate-default"] .planning-tv-grid{grid-template-columns:1.15fr 1fr 1fr 1fr}
 }
 @media(max-aspect-ratio:1.45){
-  html[data-page-set="estate-default"] .dashboard-grid,
-  html[data-page-set="estate-default"] .planning-tv-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  html[data-page-set="estate-default"] .dashboard-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }

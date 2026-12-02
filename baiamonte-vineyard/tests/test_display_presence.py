@@ -150,3 +150,41 @@ def test_presence_keeps_first_vehicle_and_sighting_span_separate_from_gate_times
     assert corsa["departed_at"] == corsa["last_seen_at"] == corsa_exit["observed_at"].isoformat()
     fallback = project_presence(NOW, {}, {}, [], [parking_before_gate, newest_golf])[0]
     assert fallback["name"] == "Vincenzo" and fallback["primary_vehicle"] and fallback["arrived_at"] is None
+
+
+def test_calendar_presence_marks_dates_with_named_and_generic_evidence(monkeypatch):
+    from app.domains import display_presence
+
+    def fetch(query, params):
+        if "worker_person_observations" in query:
+            assert "observation_zone NOT IN ('front_gate','rear_gate')" in query
+            return [{"person_entity": "person.giancarlo",
+                     "observed_at": datetime(2026, 11, 30, 23, 5, tzinfo=timezone.utc)}]
+        return [
+            {"camera_entity_id": "camera.rear_gate", "camera_name": "Rear Gate",
+             "observed_at": datetime(2026, 11, 29, 10, tzinfo=timezone.utc)},
+            {"camera_entity_id": "camera.bbq_grill_2", "camera_name": "BBQ Grill",
+             "observed_at": datetime(2026, 11, 30, 10, tzinfo=timezone.utc)},
+        ]
+
+    monkeypatch.setattr(display_presence, "estate_id", lambda: "estate")
+    monkeypatch.setattr(display_presence, "fetch_all", fetch)
+    minute = int(NOW.timestamp()) // 60
+    display_presence.calendar_presence_days.cache_clear()
+    try:
+        payload = display_presence.calendar_presence_days(minute)
+    finally:
+        display_presence.calendar_presence_days.cache_clear()
+    assert payload == {"days": {
+        "2026-12-01": {"presence": True, "giancarlo": True},
+        "2026-11-30": {"presence": True, "giancarlo": False},
+    }}
+
+
+def test_daily_calendar_presence_is_private(monkeypatch):
+    monkeypatch.setattr(display_server, "calendar_presence_days", lambda _: {"days": {}})
+    private = TestClient(display_server.display_app, base_url="http://192.168.0.10:8101", client=("192.168.0.30", 3030))
+    assert private.get("/api/work-calendar-presence").headers["Cache-Control"] == "private, no-store"
+    assert private.get("/api/work-calendar-presence", headers={"X-Forwarded-For": "198.51.100.8"}).status_code == 404
+    external = TestClient(display_server.display_app, base_url="http://display.example.org", client=("198.51.100.8", 3030))
+    assert external.get("/api/work-calendar-presence").status_code == 404

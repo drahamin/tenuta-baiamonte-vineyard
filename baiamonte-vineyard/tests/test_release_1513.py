@@ -104,7 +104,7 @@ class Release1513Tests(unittest.TestCase):
 
     def test_tv_act_now_titles_use_two_lines(self):
         css = (ROOT / "app/static/display-extra.css").read_text()
-        self.assertIn(".planning-tv-grid .planning-now .row b", css)
+        self.assertIn(".tv-work-callout b", css)
         self.assertIn("-webkit-line-clamp:2", css)
 
     def test_finance_exposes_prior_year_vat_position(self):

@@ -430,7 +430,7 @@ def _load_home_assistant_display_data() -> dict[str, Any]:
     # The scheduled MariaDB mirror is authoritative for the app view. It
     # provides deduplication, survives temporary Google outages and reports a
     # genuine successful sync instead of merely finding an entity name.
-    planning = planning_view()
+    planning = planning_view(display_month=True)
     return {"available": True, "battery": display_battery(state_map), "solar_available": bool(current or forecast_today), "current_power": current, "current_power_is_forecast": solar["current_power_is_forecast"], "energy_today": today, "forecast_energy_today": forecast_today, "forecast_energy_remaining": solar["forecast_energy_remaining"], "forecast_energy_tomorrow": solar["forecast_energy_tomorrow"], "forecast_range_today": solar["forecast_range_today"], "forecast_range_remaining": solar["forecast_range_remaining"], "forecast_range_tomorrow": solar["forecast_range_tomorrow"], "solar_forecast": forecast_points, "local_solar_forecast": solar["local_forecast"], "solar_sources": {"actual": solar["actual_source"], "forecast": solar["forecast_source"], "forecast_available": solar["forecast_available"]}, "inventory": home_assistant_inventory(states), "power_indicators": power_indicators, "water_entities": estate_utility_entities(states, "water"), "solar_entities": estate_utility_entities(states, "solar"), "network_equipment": network_equipment, "network_entities": network_operations_entities(states), "camera_health": camera_health_inventory(states), "lte_status": lte_status, "cameras": cameras, "camera_pages": camera_pages, "entrance_cameras": entrance_cameras, "vineyard_cameras": vineyard_cameras, "live_weather": live_weather, "weather_station_reports": station_report_evidence, "weather_station_capabilities": {"resolved_entities": weather_entities, "leaf_wetness": "active" if live_weather.get("leaf_wetness_pct") is not None else "ready_for_gw2000_sensor", "forecast_entity_available": preferred_weather in weather_ids if preferred_weather else False}, "weather_forecast": forecast_rows[:7], "weather_forecast_entity": preferred_weather, "media": find_baiamonte_media(states), "planning": planning, "cellar_sensor_states": cellar_sensor_states}
 
 
@@ -1243,10 +1243,10 @@ def _build_display_payload(year: int | None = None) -> dict[str, Any]:
             ),
             "hospitality_events": fetch_all(
                 "SELECT r.id,CONCAT('Hospitality · ',COALESCE(p.name,'Private experience')) title,"
-                "r.status,r.start_at,r.end_at,r.guest_count,r.confirmation_code "
+                "r.status,r.start_at,r.end_at,r.guest_count "
                 "FROM hospitality_reservations r LEFT JOIN hospitality_packages p ON p.id=r.package_id "
-                "WHERE r.estate_id=%s AND r.status IN ('requested','confirmed','arrived') "
-                "AND r.start_at>=CURDATE() ORDER BY r.start_at LIMIT 12",
+                "WHERE r.estate_id=%s AND r.status IN ('requested','confirmed','arrived','completed') "
+                "AND r.end_at>=DATE_FORMAT(CURDATE(),'%%Y-%%m-01')-INTERVAL 7 DAY ORDER BY r.start_at LIMIT 80",
                 (estate_id(),),
             ),
             "issues": fetch_all(

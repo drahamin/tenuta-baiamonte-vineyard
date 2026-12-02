@@ -391,3 +391,44 @@ def display_presence() -> dict:
                    "camera_activity": _garage_bbq_activity(now, cameras, camera_events, people)}
         _cached_payload = (monotonic(), payload)
         return payload
+
+
+@lru_cache(maxsize=2)
+def calendar_presence_days(minute: int) -> dict:
+    """Publish date-level on-estate signals for the current and previous estate month."""
+    now = datetime.fromtimestamp(minute * 60, timezone.utc)
+    current_month = now.astimezone(ROME).date().replace(day=1)
+    previous_month = (current_month - timedelta(days=1)).replace(day=1)
+    start = datetime.combine(previous_month, time.min, ROME).astimezone(timezone.utc).replace(tzinfo=None)
+    params = (estate_id(), start, (now + timedelta(minutes=1)).replace(tzinfo=None))
+    named = fetch_all(
+        "SELECT person_entity,MIN(observed_at) observed_at FROM worker_person_observations "
+        "WHERE estate_id=%s AND observed_at BETWEEN %s AND %s AND review_status<>'rejected' "
+        "AND observation_zone NOT IN ('front_gate','rear_gate') "
+        "AND (review_status='confirmed' OR source_kind='eufy_familiar_person') "
+        "GROUP BY person_entity,DATE(observed_at),HOUR(observed_at)",
+        params,
+    )
+    detections = fetch_all(
+        "SELECT camera_entity_id,MAX(camera_name) camera_name,MIN(detected_at) observed_at "
+        "FROM camera_security_events WHERE estate_id=%s AND detected_at BETWEEN %s AND %s "
+        "AND event_type IN ('person','recognized person') AND review_status<>'dismissed' "
+        "GROUP BY camera_entity_id,DATE(detected_at),HOUR(detected_at)",
+        params,
+    )
+    days: dict[str, dict[str, bool]] = {}
+    accepted = named + [
+        row for row in detections
+        if _camera_zone(row["camera_entity_id"], row["camera_name"]) not in {"front_gate", "rear_gate"}
+    ]
+    for row in accepted:
+        observed = _utc(row["observed_at"])
+        if not observed:
+            continue
+        day = observed.astimezone(ROME).date()
+        if not previous_month <= day <= now.astimezone(ROME).date():
+            continue
+        flags = days.setdefault(day.isoformat(), {"presence": True, "giancarlo": False})
+        if row.get("person_entity") == "person.giancarlo":
+            flags["giancarlo"] = True
+    return {"days": days}
