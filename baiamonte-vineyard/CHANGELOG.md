@@ -1,3 +1,7 @@
+## 1.11.166
+
+- Put review first on the communications kiosk and show compact channel status, stored intake and processing alerts without exposing message contents.
+
 ## 1.11.165
 
 - Compare more reviewed parking crops and confirm parked repeats when visual scoring and the reference comparison independently agree.
