@@ -100,7 +100,7 @@ def test_atlas_uses_distinct_evidence_layers_and_preserves_register_alias():
     assert "event.key==='Escape'" in source
 
 
-def test_imagery_review_is_a_separate_authenticated_overlay(tmp_path):
+def test_working_boundaries_are_separate_authenticated_layers(tmp_path):
     official = {
         "official_current_area_m2": 9144,
         "parcel_vineyard_area_m2": {"83/76": 1685, "83/77": 93, "83/93": 7366},
@@ -113,23 +113,29 @@ def test_imagery_review_is_a_separate_authenticated_overlay(tmp_path):
          "properties": {"classification": "older_visible_rows" if i < 6 else "pending_registration"}}
         for i in range(7)
     ]
-    fixture.write_text(json.dumps({"revision": "2026-01-01", "imagery": [], "features": features}), encoding="utf-8")
-    with patch.object(main, "ATLAS_IMAGERY_REVIEW_PATH", fixture), patch.object(main, "fetch_all", return_value=[]), patch.object(main, "fetch_one", return_value={}), patch.object(
+    snapshot = {"revision": "2026-01-01", "purpose": "working_vine_boundaries", "imagery": [], "features": features}
+    fixture.write_text(json.dumps(snapshot), encoding="utf-8")
+    with patch.object(main, "ATLAS_WORKING_VINES_PATH", fixture), patch.object(main, "fetch_all", return_value=[]), patch.object(main, "fetch_one", return_value={}), patch.object(
         main, "atlas_official_sources", return_value={}
     ), patch.object(main, "authoritative_estate_facts", return_value={"vineyard": official}):
         atlas = main.vineyard_atlas()
 
     assert atlas["vineyard_area"] == official
     assert atlas["official_facts"]["vineyard"] == official
-    review = atlas["imagery_review"]
-    assert review["features"] == features
-    with patch.object(main, "ATLAS_IMAGERY_REVIEW_PATH", tmp_path / "absent.json"):
-        assert main.load_atlas_imagery_review() == {}
+    assert atlas["working_vine_map"] == snapshot
+    assert "imagery_review" not in atlas
+    with patch.object(main, "ATLAS_WORKING_VINES_PATH", tmp_path / "absent.json"):
+        assert main.load_atlas_working_vines() == {}
+    fixture.write_text(json.dumps({**snapshot, "purpose": "imagery_only"}), encoding="utf-8")
+    with patch.object(main, "ATLAS_WORKING_VINES_PATH", fixture):
+        assert main.load_atlas_working_vines() == {}
 
     route = next(route for route in main.app.routes if getattr(route, "path", None) == "/api/v1/vineyard/atlas")
     assert route.methods == {"GET"} and route.dependencies[0].dependency is main.authorize
-    assert not (ROOT / "app" / "static" / "atlas_imagery_review.json").exists()
-    assert not (ROOT / "app" / "data" / "atlas_imagery_review.json").exists()
+    assert not (ROOT / "app" / "static" / "atlas_working_vines.json").exists()
+    assert not (ROOT / "app" / "data" / "atlas_working_vines.json").exists()
     source = (ROOT / "app" / "static" / "app.js").read_text()
-    assert "'Imagery Review':imageryReviewLayer" in source
-    assert "map.createPane('imageryReviewPane')" in source
+    assert "'Older vines · working boundaries':workingOlderLayer" in source
+    assert "'Pending registration · working boundaries':workingPendingLayer" in source
+    assert "map.createPane('workingVinesPane')" in source
+    assert "Imagery Review" not in source
