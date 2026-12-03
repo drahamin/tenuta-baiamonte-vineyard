@@ -67,7 +67,8 @@ class Release1017UiTests(unittest.TestCase):
         self.assertIn("map.on('move zoom viewreset resize',redrawVerifiedLand)", javascript)
         self.assertIn("ensureMappedLandIsVisible", javascript)
         self.assertIn("map.getBounds().contains(bounds)", javascript)
-        self.assertIn("verified-parcel-path official", javascript)
+        self.assertIn("verified-parcel-path reference", javascript)
+        self.assertIn("fillOpacity:0,dashArray:", javascript)
         self.assertIn(".verified-parcel-path", css)
         self.assertIn(".estate-map-legend", css)
 

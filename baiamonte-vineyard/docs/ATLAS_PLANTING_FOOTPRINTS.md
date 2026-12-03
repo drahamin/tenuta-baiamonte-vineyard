@@ -1,0 +1,7 @@
+# Atlas planting footprints
+
+- Saving an outline in the parcel editor records land geometry only. It does not establish where registered vines are planted. Never substitute a cadastral outline, parcel center, satellite image, or operational block for a planting footprint.
+- Use a reviewed register-linked planting map to add `registered_planting_footprints` to the verified facts of the **current** vineyard register. The parcel must have a positive registered area in that register. If parcel 83/78 is documented in an updated source, record `parcel_83_78_m2` from that evidence, not from the area of the saved outline.
+- Use an owner- or agronomist-verified as-planted map to add `pending_planting_footprints` to the new-vines registration evidence metadata. A planned boundary or an area estimate alone is insufficient. This does not register the vines or contribute to the official total.
+- Each footprint entry has a `parcel_key` (Randazzo sheet/parcel, e.g. `83/76`), `geometry` (WGS84 GeoJSON Polygon or MultiPolygon with longitude first), and `map_reference` (specific map or survey and revision). Before recording it, verify parcel assignment, where the vines are inside the parcel, and whether the outline maps all or only part of the planting. Preserve the underlying source. If the evidence does not locate the planting, leave the footprint absent.
+- The estate displays the register's Alicante entries as **Grenache (Alicante in the register)**. The underlying register wording and figures remain unchanged.

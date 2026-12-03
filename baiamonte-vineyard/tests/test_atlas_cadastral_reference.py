@@ -23,7 +23,8 @@ def test_atlas_explains_reference_and_verified_geometry_are_distinct():
     markup = (ROOT / "app" / "static" / "index.html").read_text()
 
     assert "official Agenzia delle Entrate cadastral reference" in markup
-    assert "Gold Baiamonte boundaries are separately saved and verified operational geometry" in markup
+    assert "Dashed gold lines mark saved land boundaries" in markup
+    assert "Only sourced planting polygons show where vines are" in markup
 
 
 def test_atlas_can_trace_and_save_gold_baiamonte_boundaries():
@@ -59,7 +60,7 @@ def test_legacy_svg_styles_do_not_override_leaflet_parcel_positioning():
     styles = (ROOT / "app" / "static" / "control-center.css").read_text()
 
     assert "permanent:true" in source
-    assert "official land boundaries saved" in source
+    assert "Land boundary (outline)" in source
     assert ".estate-parcel-map>svg{" in styles
     assert ".estate-parcel-map svg{" not in styles
     assert ".estate-parcel-map polygon" not in styles
@@ -77,3 +78,14 @@ def test_atlas_separates_official_land_parcels_from_building_units():
     assert "'83','78','land'" in migration
     assert "contract_protocol,tenure_start" in backend
     assert "Registration / contract protocol" in (ROOT / "app" / "static" / "app.js").read_text()
+
+
+def test_atlas_uses_distinct_evidence_layers_and_preserves_register_alias():
+    source = (ROOT / "app" / "static" / "app.js").read_text()
+    performance = (ROOT / "app" / "static" / "assets" / "performance.js").read_text()
+    assert "['83/76','83/77','83/78','83/93']" in source
+    assert "Registered vine footprints" in source
+    assert "New vines · pending registration" in source
+    assert "Grenache (Alicante in the register)" in source
+    assert "Land boundary · not a vineyard footprint" in source
+    assert "vineyardArea:atlas.vineyard_area" in performance
