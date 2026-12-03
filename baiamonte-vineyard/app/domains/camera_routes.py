@@ -301,6 +301,10 @@ def _camera_row(camera: dict[str, Any], index: dict[str, dict[str, Any]]) -> dic
         "controls": controls,
         "event_image_available": event_image_available,
         "event_image_entity_id": (event_image or {}).get("entity_id"),
+        "event_image_captured_at": (
+            event_attrs.get("image_timestamp") or event_attrs.get("snapshot_updated_at")
+            or (event_image or {}).get("state")
+        ),
         "event_image_updated_at": (
             event_attrs.get("snapshot_updated_at")
             or event_attrs.get("image_timestamp")

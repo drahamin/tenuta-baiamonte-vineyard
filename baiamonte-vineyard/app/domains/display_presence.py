@@ -417,18 +417,17 @@ def calendar_presence_days(minute: int) -> dict:
         params,
     )
     parking = fetch_all(
-        "SELECT MIN(m.observed_at) observed_at FROM estate_vehicle_movements m "
+        "SELECT k.person_entity,MIN(m.observed_at) observed_at FROM estate_vehicle_movements m "
         "JOIN estate_known_vehicles k ON k.estate_id=m.estate_id AND k.id=m.known_vehicle_id "
         "WHERE m.estate_id=%s AND m.observed_at BETWEEN %s AND %s "
         "AND m.movement_state='parked' AND m.review_status='confirmed' "
         "AND m.observation_zone NOT IN ('front_gate','rear_gate') "
         "AND k.active=1 AND k.person_entity IS NOT NULL "
-        "GROUP BY DATE(m.observed_at),HOUR(m.observed_at)",
+        "GROUP BY k.person_entity,DATE(m.observed_at),HOUR(m.observed_at)",
         params,
     )
-    days: dict[str, dict[str, bool]] = {}
-    # Reviewed parking corroborates estate activity. A linked vehicle does not
-    # identify the person who was driving or riding in it.
+    days: dict[str, dict[str, bool | str]] = {}
+    parking = [{**row, "presence_source": "vehicle"} for row in parking]
     accepted = named + parking + [
         row for row in detections
         if _camera_zone(row["camera_entity_id"], row["camera_name"]) not in {"front_gate", "rear_gate"}
@@ -443,4 +442,6 @@ def calendar_presence_days(minute: int) -> dict:
         flags = days.setdefault(day.isoformat(), {"presence": True, "giancarlo": False})
         if row.get("person_entity") == "person.giancarlo":
             flags["giancarlo"] = True
+            if flags.get("giancarlo_source") != "person":
+                flags["giancarlo_source"] = row.get("presence_source") or "person"
     return {"days": days}

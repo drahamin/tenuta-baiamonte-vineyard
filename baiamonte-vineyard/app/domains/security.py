@@ -47,8 +47,10 @@ def security_camera_sources(*, enabled_only: bool = False) -> list[dict[str, Any
     )
 
 
-def configured_security_camera_ids() -> set[str]:
-    return {str(row["camera_entity_id"]) for row in security_camera_sources(enabled_only=True)}
+def configured_security_camera_ids(sources: list[dict[str, Any]] | None = None) -> set[str]:
+    if sources is None:
+        sources = security_camera_sources(enabled_only=True)
+    return {str(row["camera_entity_id"]) for row in sources}
 
 
 def _camera_catalog() -> list[dict[str, Any]]:
@@ -1288,7 +1290,9 @@ def refresh_estate_vehicle_security(
         source = by_entity[str(trigger["camera_entity_id"])]
         try:
             image, content_type = _home_assistant_image(token, str(trigger["event_image_entity_id"]), image_entity=True)
-            image, content_type, image_source = _best_eufy_recognition_image(token, trigger, image, content_type)
+            image, content_type, image_source = _best_eufy_recognition_image(
+                token, trigger, image, content_type, strict_event_match=source["source_role"] in GATE_ROLES,
+            )
             trigger = {**trigger, "recognition_image_source": image_source}
             result = _save_analysis(source, image, content_type, trigger)
             results.append(result)

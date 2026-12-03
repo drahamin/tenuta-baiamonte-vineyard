@@ -66,7 +66,8 @@ function workCalendarMarkup(month,today,presence,capacity){
       return `<div class="tv-month-event kind-${item.kind}${span?' spans-days':''}" title="${esc(item.title)}"><span>${esc(time||(continuation?'↤':''))}</span><b>${esc(item.title)}</b>${day<item.endDay?'<i aria-hidden="true">↦</i>':''}</div>`;
     }).join('');
     const green=evidence.presence?'<i class="tv-calendar-dot presence" title="Estate presence detected" role="img" aria-label="Estate presence detected"></i>':'';
-    const blue=evidence.giancarlo?'<i class="tv-calendar-dot giancarlo" title="Giancarlo detected" role="img" aria-label="Giancarlo detected"></i>':'';
+    const giancarloLabel=evidence.giancarlo_source==='vehicle'?'Giancarlo · confirmed Golf sighting':'Giancarlo detected';
+    const blue=evidence.giancarlo?`<i class="tv-calendar-dot giancarlo" title="${giancarloLabel}" role="img" aria-label="${giancarloLabel}"></i>`:'';
     return `<div class="tv-month-day${inMonth?'':' outside'}${day===today?' today':''}${i%7>=5?' weekend':''}${conflict?' conflict':''}">
       <div class="tv-month-day-head"><time datetime="${day}">${Number(day.slice(8))}</time>${green}${blue}
       ${conflict?'<span class="tv-month-overlap">Overlap</span>':events.length>1?`<span class="tv-month-count">${events.length}</span>`:''}</div>

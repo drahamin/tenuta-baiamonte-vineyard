@@ -1,3 +1,8 @@
+## 1.11.180
+
+- Process timestamped gate event images after short camera alerts end and restrict higher-resolution replacements to the same camera and event time.
+- Use confirmed Giancarlo vehicle sightings for the blue calendar dot and identify the evidence in its accessible label.
+
 ## 1.11.179
 
 - Show calendar presence for confirmed on-estate parking linked to an active known vehicle. Keep the named presence marker tied to person sightings.
