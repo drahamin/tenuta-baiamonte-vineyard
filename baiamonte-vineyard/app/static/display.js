@@ -42,6 +42,35 @@ function applyTvPageSet(){
   Object.entries(names).forEach(([id,name])=>{const button=document.querySelector(`nav [data-go="${id}"]`);if(button)button.textContent=name});
 }
 applyTvPageSet();
+function connectTvKioskIdentity(){
+  const identity=$('tvKioskIdentity');
+  if(!identity)return;
+  let source,previous;
+  function sync(){
+    const badge=$('rahamin-kiosk-id');
+    if(badge!==source){
+      observer.disconnect();
+      observer.observe(document.body,{childList:true});
+      if(badge)observer.observe(badge,{childList:true,subtree:true,characterData:true});
+      source=badge;
+    }
+    const label=badge?.textContent.trim()||'';
+    if(label===previous)return;
+    previous=label;
+    const parts=label.split(' · ');
+    const address=/^\d{1,3}(?:\.\d{1,3}){3}$/.test(parts[parts.length-1])?parts.pop():'';
+    const deviceId=parts.length>1&&/^[A-F0-9]{8}$/i.test(parts[parts.length-1])?parts.pop():'';
+    $('tvKioskName').textContent=parts.join(' · ');
+    $('tvKioskDeviceId').textContent=deviceId;
+    $('tvKioskAddress').textContent=address;
+    identity.title=label;
+    identity.hidden=!label;
+    document.body.classList.toggle('tv-kiosk-identity-integrated',Boolean(label));
+  }
+  const observer=new MutationObserver(sync);
+  sync();
+}
+connectTvKioskIdentity();
 const trafficRefreshInFlight={adsb:false,ais:false};
 const samsungTv=/Tizen|SMART-TV|SamsungBrowser/i.test(navigator.userAgent);if(samsungTv)document.documentElement.classList.add('samsung-tv');
 const get=async path=>{const url=new URL(path,location.href);url.searchParams.set('_live',String(Date.now()));const response=await fetch(`${url.pathname}${url.search}`,{cache:'no-store'});if(!response.ok)throw new Error(response.status);return response.json()};

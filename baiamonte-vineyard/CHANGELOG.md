@@ -1,3 +1,7 @@
+## 1.11.189
+
+- Put the kiosk name, device ID and LAN address inside the shared TV header.
+
 ## 1.11.188
 
 - Give Atlas operational blocks a distinct purple layer, recorded variety and vine count, and one clickable map key entry per block.

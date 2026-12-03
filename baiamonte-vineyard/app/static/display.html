@@ -28,7 +28,14 @@
   <header>
     <div class="brand"><img src="assets/baiamonte-logo.png" alt="Tenuta Baiamonte"><span>VINEYARD LIVE</span><small id="tvPageSetBadge">ORIGINAL</small></div>
     <div class="clock"><strong id="clock">--:--</strong><span id="date"></span></div>
-    <div class="controls"><button id="previous" aria-label="Previous page" title="Previous page">‹</button><button id="pause" aria-label="Pause rotation" title="Pause rotation">Ⅱ</button><button id="next" aria-label="Next page" title="Next page">›</button><button id="controlToggle" aria-label="Display controls" aria-expanded="false" title="Display controls">⚙</button><button id="fullscreen" aria-label="Full screen" title="Full screen">⛶</button></div>
+    <div class="tv-header-controls">
+      <div class="controls"><button id="previous" aria-label="Previous page" title="Previous page">‹</button><button id="pause" aria-label="Pause rotation" title="Pause rotation">Ⅱ</button><button id="next" aria-label="Next page" title="Next page">›</button><button id="controlToggle" aria-label="Display controls" aria-expanded="false" title="Display controls">⚙</button><button id="fullscreen" aria-label="Full screen" title="Full screen">⛶</button></div>
+      <div id="tvKioskIdentity" class="tv-kiosk-identity" role="group" aria-label="Kiosk identifier" hidden>
+        <strong id="tvKioskName"></strong>
+        <small id="tvKioskDeviceId"></small>
+        <small id="tvKioskAddress"></small>
+      </div>
+    </div>
   </header>
   <aside id="tvControlPanel" class="tv-control-panel" aria-label="TV display controls" hidden>
     <div class="tv-control-head"><div><span>DISPLAY CONTROL</span><h2>Samsung TV controls</h2></div><button id="controlClose" aria-label="Close controls">×</button></div>

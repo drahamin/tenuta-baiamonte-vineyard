@@ -1,8 +1,8 @@
 {
   "manifest_schema": 1,
-  "release_id": "baiamonte-atlas-block-varieties-1.11.188",
-  "release_version": "1.11.188",
-  "reviewed_base_commit": "b034f3fc2ffec046907c5f94c5f84072a486ff62",
+  "release_id": "baiamonte-integrated-tv-kiosk-label-1.11.189",
+  "release_version": "1.11.189",
+  "reviewed_base_commit": "cb749aa1f2235fea6a6b0236c3b816f4ddd3bfb8",
   "expected_entrypoint": [
     "python3",
     "/entrypoint.py"
@@ -16,7 +16,7 @@
     "238_enology_snapshot_retention_index.sql"
   ],
   "files": {
-    "app/static/display.html": "155fcc835527f33997984ea4d340c2959e90ef6cca37c27862cc196d62d59c39",
+    "app/static/display.html": "8399d737489412d357a37fc76f6b7b7f128fd045f645044430e20aac65018ea2",
     "scripts/garage_tv_rotation.py": "130087b726d8d2f338a8c783e5dea0f4d915e27e632b82c39dd1c18ff99fdcad",
     "app/planning_sync.py": "fa9cf7f19005a669c461fc164e670920a15c67c0c719465419e3ee224cfc4ee7",
     "app/mcp_server.py": "2ef2d64a3be36bcfc31892bf53e09c56f79a247ab225366ee3defcb1e6611ea5",
@@ -54,9 +54,9 @@
     "db/migrations/232_mobile_intake_source_drafts.sql": "1fac17fcfd633432de592062dc7cc998db85767175aaf965257b3f2385e8ec26",
     "db/migrations/233_mobile_intake_result_upgrade.sql": "dff48185a6e3534f8d6d9f58ddbe058783982fda0a85d6970cbdd7a074ec87e5",
     "db/migrations/234_direct_mobile_sessions.sql": "c6520b208fff4a7fe0c8067fd1287ae5ee53e7bb9b89b6ff424dbb4747657cd6",
-    "config.yaml": "c1223f625899a1f6d71e2298ae4cfcd24626019d17338e12118e24719eab6974",
+    "config.yaml": "b01ed849a8af6dd54228d9e678a08504fba7cdc77528a077ad642cd7e1fd4045",
     "Dockerfile": "96cdf45df8764d463a3586a9ae381bf1240e91a09429a4c51e9e54b3b11edac2",
-    "CHANGELOG.md": "1b8a6ac9d5fc4c6ef4a3e8890e19cd06776e21b0d5ea63a90e1c7c7b1f2bd9a2",
+    "CHANGELOG.md": "c30bf65a083f172e29ba699e0b3312b7e2d03418776b9ca36d78afe47006b1ba",
     "app/domains/enology_process.py": "393c647bde64716ad03394c3415ffa6e1f867aca9dff4b43d292b350d0e141b9",
     "app/domains/laffort_catalog.py": "e78ab698ae9be6c2b1150128b4a5cacf98618fdc9b4ba3dcc24cd81aabb252fc",
     "app/static/assets/enology-process.js": "ba0089c19c984d5e584ee118fc5601611eb2321bd0d5f3b423c126a2a7a959b7",
@@ -99,7 +99,7 @@
     "app/mlf_schema.py": "246bd3a49c15503bc577606ce33bbfd5dcbd9f20d99b7163549991ad3068eabe",
     "db/migrations/236_enology_mlf_schema_only.sql": "de8a399b995485b33987fb9d120e3ccd794cf53ea077fc6dbeb0859b3a9d49ce",
     "app/etna.py": "f6f3ed8479fd0ad269d0e8e307ca1752b02ba067c5b62c2759228793a397b969",
-    "app/static/display.js": "f667f2315f3dc9b0e4ba430beb6f49c4eaec9607402a180c9bce3c8c1e7dabc0",
+    "app/static/display.js": "950d619affee70806b0361dcaccf692cd40a9200f33e548d7d8c2f2434c50361",
     "db/migrations/237_separate_grecanico_demijohn_placements.sql": "ec3925a34a7db58d3d79bd76b4d5b0c60dba03c0c045f6badeb34c3ef03f55f4",
     "app/domains/cistern_reference.py": "03fe7a2d5b0c1bfd3bccf4fab586d619e94a672539ddefba0c3f742591af0cfd",
     "app/intake_scope.py": "561199739850382d8385ab2aee2b96cfee7f7baa53af18d52a26bc13f5321ee2",
@@ -119,7 +119,7 @@
     "app/display_server.py": "ecdf7090da0a0e11d4aced81e72c6393f34ed5ee20fe218bd07dd29876114700",
     "app/domains/worker_vehicle_presence.py": "cf8d4857fefeaf5cef1ab8cccc2e4906765bbd0392c7058b15528865ef7a8389",
     "app/domains/communications_whatsapp_assistant.py": "12480a9e9e71907228bf3e085ae1811a822b8b8bf8a391fb333cd8b51c06c1ed",
-    "app/static/display-extra.css": "d009a5861b5d490272af3b923156fda1bd87b4f34440b72f1e873dfb0f441e27",
+    "app/static/display-extra.css": "7ce696b785e2f02b1ffd7bbca089ed4d84dba6a60bb1b91c0508d2206b6ee356",
     "app/static/assets/display-estate-default.css": "53e927ad346bd4bd31412946ea4fba87d549e47468f668a4d18b01a0f0c2e28e",
     "app/domains/camera_preview.py": "38d0e840135434b6f9f107f452c7a451b9dbf63db1db2293f34c2da542f33c71",
     "app/static/assets/tv-config.js": "e6c8c0c5cf7f1c0cb54c8c5b9861dbda08f6d1a9fb81c8047c6119ad612a002c",

@@ -724,3 +724,11 @@ header{height:10vh;min-height:72px}main{height:81vh;padding-left:3.2vw;padding-r
   .tv-work-board{grid-template-columns:minmax(0,1fr) minmax(120px,24%)}
   .tv-month-event span{display:none}
 }
+
+.tv-header-controls{display:grid;justify-items:end;gap:4px;min-width:0}
+.tv-kiosk-identity:not([hidden]){display:flex}
+.tv-kiosk-identity{align-items:baseline;justify-content:flex-end;gap:.55em;min-width:0;max-width:100%;white-space:nowrap;font-size:clamp(10px,.72vw,22px);line-height:1.15}
+.tv-kiosk-identity strong{overflow:hidden;text-overflow:ellipsis;font-weight:700}
+.tv-kiosk-identity small{color:var(--muted);font-size:inherit;font-variant-numeric:tabular-nums}
+.tv-kiosk-identity small:empty,.tv-kiosk-identity-integrated #rahamin-kiosk-id{display:none}
+@media(max-width:700px){.tv-kiosk-identity #tvKioskDeviceId{display:none}}
