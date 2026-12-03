@@ -134,6 +134,60 @@ def display_resolved_alerts(estate: str) -> list[dict[str, Any]]:
     ]
 
 
+_TV_WEATHER_FIELDS = (
+    "temp_c", "humidity_pct", "rain_mm", "wind_kph", "feels_like_c", "wind_gust_kph",
+    "pressure_hpa", "solar_wm2", "uv_index", "leaf_wetness_pct", "soil_moisture_pct",
+    "dew_point_c", "vpd_kpa",
+)
+
+
+def _display_weather_time(value: Any) -> datetime | None:
+    try:
+        timestamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return timestamp if timestamp.tzinfo else timestamp.replace(tzinfo=timezone.utc)
+
+
+def display_current_weather(
+    history: list[dict[str, Any]],
+    live: dict[str, Any],
+    station_reports: dict[str, Any],
+    now: datetime,
+    estate_zone: ZoneInfo,
+) -> dict[str, Any]:
+    """Project a TV reading per sensor while retaining the original observation series."""
+    metrics = station_reports.get("metrics") or {}
+    result = {"condition": live.get("condition"), "field_times": {}, "older_fields": []}
+    live_time = _display_weather_time(live.get("observed_at"))
+    estate_day = now.astimezone(estate_zone).date()
+    recorded = [(_display_weather_time(row.get("observed_at")), row) for row in history]
+    for field in _TV_WEATHER_FIELDS:
+        report = metrics.get(field) or {}
+        report_time = _display_weather_time(report.get("reported_at"))
+        if report_time is not None and report.get("value") is not None:
+            candidates = [(report_time, report["value"])]
+        else:
+            candidates = [(live_time, live.get(field))]
+        candidates.extend((at, row.get(field)) for at, row in recorded)
+        latest = max(
+            ((at, value) for at, value in candidates if at and value is not None and at <= now
+             and (at.astimezone(estate_zone).date() == estate_day
+                  if field == "rain_mm" else now - at <= timedelta(hours=2))),
+            key=lambda item: item[0],
+            default=None,
+        )
+        if latest is None:
+            continue
+        at, value = latest
+        result[field] = value
+        result["field_times"][field] = at
+        if now - at > timedelta(minutes=10):
+            result["older_fields"].append(field)
+    result["observed_at"] = max(result["field_times"].values(), default=None)
+    return result
+
+
 def display_pressure_freshness(pressure: dict[str, Any], now: datetime | None = None) -> dict[str, Any]:
     snapshot = pressure.get("input_snapshot") or {}
     if isinstance(snapshot, str):
@@ -954,7 +1008,8 @@ def _build_display_payload(year: int | None = None) -> dict[str, Any]:
     weather_alerts = severe_weather_advisories(live_weather, weather_forecast)
     # The TV's Today view must always end on the current station reading;
     # database rows remain available immediately before it for context.
-    database_weather = merge_display_weather(database_weather, live_weather)
+    recorded_weather = database_weather
+    database_weather = merge_display_weather(recorded_weather, live_weather)
     vintage_history = reconciled_vintage_history(all_vintage_rows())
     conversion, forecast_evidence = historical_forecast_evidence(year, vintage_history)
     production_forecasts = fetch_all(
@@ -1203,9 +1258,14 @@ def _build_display_payload(year: int | None = None) -> dict[str, Any]:
             row["planned_pick_date"] = preferred.get("planned_pick_date")
             row["plan_status"] = preferred.get("status")
     try:
-        estate_today = datetime.now(ZoneInfo(settings.tv_time_zone or "Europe/Rome")).date()
+        estate_zone = ZoneInfo(settings.tv_time_zone or "Europe/Rome")
     except (ZoneInfoNotFoundError, ValueError):
-        estate_today = date.today()
+        estate_zone = ZoneInfo("Europe/Rome")
+    now = datetime.now(timezone.utc)
+    estate_today = now.astimezone(estate_zone).date()
+    today_weather = display_current_weather(
+        recorded_weather, live_weather, home_assistant.get("weather_station_reports") or {}, now, estate_zone,
+    )
     vineyard_stage = vineyard_year_stage(today=estate_today, vintage_year=year, varieties=display_varieties, harvested_kg=harvested)
     status = system_status_payload(home_assistant)
     cistern = status["cistern_level"]
@@ -1248,6 +1308,7 @@ def _build_display_payload(year: int | None = None) -> dict[str, Any]:
             "forecast": home_assistant.get("solar_forecast", []),
             "sources": home_assistant.get("solar_sources", {}),
         },
+        "today_weather": today_weather,
         "weather_forecast": weather_forecast,
         "weather_alerts": weather_alerts,
         "etna": etna_payload,
