@@ -223,7 +223,7 @@ def test_reviewed_reference_loader_only_uses_individual_confirmed_crops(monkeypa
         assert "m.review_status='confirmed'" in query
         assert "automatic_known_vehicle" in query
         assert "e.source_kind='security_vehicle_crop'" in query
-        assert params == ("estate", "parking")
+        assert params == ("estate", "parking", "golf")
         return candidates
 
     monkeypatch.setattr(security, "estate_id", lambda: "estate")
