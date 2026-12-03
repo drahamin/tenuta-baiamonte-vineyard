@@ -125,3 +125,65 @@ test('pending derived preview retains prior image and schedules bounded quick re
  const failure=context.cameraFailureState.get('camera.doorbell');assert.equal(failure.failures,1);assert.ok(failure.retryAt-Date.now()<=1000);
  failure.failures=3;failure.retryAt=0;timers.length=0;await load(image,3);assert.ok(!timers.includes(1100));
 });
+
+function tvRefreshHarness(storage=new Map()){
+ const state={payload:{version:'old'},loadedVersion:'old',reloads:0,renders:0,offline:{hidden:true},retries:[]};
+ const context={
+  document:{documentElement:{dataset:{displayDevice:'office-samsung'}},querySelector:()=>({content:state.loadedVersion}),hidden:false},
+  location:{reload:()=>state.reloads++},
+  sessionStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)},
+  window:{},get:async()=>{if(state.failure)throw new Error('timeout');return state.payload},
+  render:payload=>{context.window.data=payload;state.renders++},
+  $:()=>state.offline,reportDisplayError:()=>{},
+  setTimeout:(_callback,delay)=>state.retries.push(delay),clearTimeout:()=>{},
+ };
+ const helpers=source.slice(source.indexOf('const tvPageSet='),source.indexOf('function applyTvPageSet('));
+ const refresh=source.slice(source.indexOf('let retriedDisplayGeneration='),source.indexOf("document.querySelectorAll('[data-go]').forEach(button=>button.onclick"));
+ const actions=vm.runInNewContext(
+  `let screen=0,paused=false,refreshInFlight=false,pendingDisplayData=null;
+   function show(index){screen=index;saveTvView()}
+   function setPaused(value){paused=value;saveTvView()}
+   ${helpers}${refresh}
+   ({refresh,view:()=>[screen,paused],select:(index,value)=>{show(index);setPaused(value)}})`,
+  context,
+ );
+ return {state,...actions};
+}
+
+test('a reload restores the last TV page and pause state after the first payload',async()=>{
+ const storage=new Map(),first=tvRefreshHarness(storage);
+ await first.refresh();
+ first.select(9,true);
+ const reloaded=tvRefreshHarness(storage);
+ await reloaded.refresh();
+ assert.deepEqual(Array.from(reloaded.view()),[9,true]);
+});
+
+test('single TV request failure retains the current view, and recovery clears offline even when Today defers rendering',async()=>{
+ const tv=tvRefreshHarness();
+ await tv.refresh();
+ tv.state.failure=true;
+ await tv.refresh();
+ assert.equal(tv.state.offline.hidden,true);
+ assert.equal(tv.state.renders,1);
+ assert.equal(tv.state.retries.at(-1),5000);
+ await tv.refresh();
+ await tv.refresh();
+ assert.equal(tv.state.offline.hidden,false);
+ tv.state.failure=false;
+ await tv.refresh();
+ assert.equal(tv.state.offline.hidden,true);
+ assert.equal(tv.state.renders,1);
+});
+
+test('a release mismatch can request one reload without looping on the same assets',async()=>{
+ const storage=new Map(),first=tvRefreshHarness(storage);
+ first.state.payload.version='new';
+ await first.refresh();
+ assert.equal(first.state.reloads,1);
+ const reloaded=tvRefreshHarness(storage);
+ reloaded.state.payload.version='new';
+ await reloaded.refresh();
+ assert.equal(reloaded.state.reloads,0);
+ assert.equal(reloaded.state.renders,1);
+});

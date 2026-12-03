@@ -50,7 +50,7 @@ def test_tv_self_reloads_new_release_assets_and_supports_connectivity_head():
     server = (ROOT / "app" / "display_server.py").read_text(encoding="utf-8")
     data = (ROOT / "app" / "display_data.py").read_text(encoding="utf-8")
     assert 'meta name="baiamonte-version" content="__ASSET_VERSION__"' in html
-    assert "loadedVersion!==currentVersion){location.reload();return}" in javascript
+    assert "if(reloadForTvVersion(String(payload.version||'')))return;" in javascript
     assert '@display_app.head("/")' in server
     assert '"version": addon_version()' in data
 

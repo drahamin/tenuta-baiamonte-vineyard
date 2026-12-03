@@ -1,3 +1,7 @@
+## 1.11.178
+
+- Resume the last TV page and rotation setting after a reload. Retry temporary display-data failures and prevent repeated reloads for the same release mismatch.
+
 ## 1.11.177
 
 - Remove retired Full Alarm controls from the managed Vineyard Overview dashboard.
