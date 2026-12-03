@@ -147,3 +147,107 @@ def test_eufy_archive_backs_off_local_timeouts_and_keeps_local_events(monkeypatc
     now[0] += 100
     assert intelligence._eufy_evidence_events() == [event]
     assert chosen == ["hybrid", "cloud"]
+
+
+def test_weather_background_reuses_recent_status_snapshot(monkeypatch):
+    from app import display_data
+
+    snapshot = {"available": True, "live_weather": {"temp_c": 15}}
+    monkeypatch.setattr(display_data, "_ha_cache", (100.0, snapshot))
+    monkeypatch.setattr(display_data, "_weather_cache", None)
+    monkeypatch.setattr(display_data.time, "monotonic", lambda: 110.0)
+
+    def unexpected_load():
+        raise AssertionError("A recent Core snapshot already exists")
+
+    monkeypatch.setattr(display_data, "_load_home_assistant_display_data", unexpected_load)
+    display_data._refresh_weather_cache()
+
+    cached = display_data._weather_cache_snapshot()
+    assert cached is not None
+    assert cached[0] == 100.0
+    assert cached[3]["current"]["temp_c"] == 15
+
+
+def test_saved_camera_reuses_unchanged_bytes_and_reads_replacement(monkeypatch, tmp_path):
+    from datetime import timedelta, timezone
+
+    from app import display_server
+
+    camera = "camera.efficiency_test"
+    monkeypatch.setattr(display_server, "CAMERA_CACHE_DIR", tmp_path)
+    display_server._read_saved_camera_revision.cache_clear()
+    capture = datetime.now(timezone.utc) - timedelta(minutes=3)
+    display_server._remember_camera(camera, b"first image", capture.isoformat())
+
+    first = display_server._saved_camera(camera)
+    second = display_server._saved_camera(camera)
+    assert first is not None and second is not None
+    assert first[0] is second[0]
+    assert display_server._read_saved_camera_revision.cache_info().hits == 1
+    assert second[2] >= 180
+
+    next_capture = capture + timedelta(minutes=1)
+    display_server._remember_camera(camera, b"replacement image", next_capture.isoformat())
+    replacement = display_server._saved_camera(camera)
+    assert replacement is not None
+    assert replacement[0] == b"replacement image"
+    assert replacement[3] == next_capture.isoformat()
+
+
+def test_recovery_sweep_respects_backoff_and_keeps_regular_jobs_moving(monkeypatch):
+    import asyncio
+    from datetime import timedelta
+
+    import pytest
+
+    from app import intelligence
+
+    started = datetime(2026, 12, 3, 10)
+    clock = started
+    sweep_calls = []
+    regular_jobs = []
+    controls = {
+        "paused": False,
+        "processes": {
+            code: {"enabled": code in {"full_refresh", "weather", "energy"}, "interval_minutes": 1}
+            for code in intelligence.PROCESS_ORDER
+        },
+    }
+    controls["processes"]["full_refresh"]["interval_minutes"] = 2
+
+    class EndSimulation(Exception):
+        pass
+
+    async def sleep(seconds):
+        nonlocal clock
+        if seconds == 60:
+            clock += timedelta(minutes=2)
+            if clock > started + timedelta(minutes=4):
+                raise EndSimulation
+
+    async def sweep(**kwargs):
+        sweep_calls.append(kwargs["only_codes"])
+        return {"failed": {"home-assistant-weather": "timeout"}} if len(sweep_calls) <= 2 else {}
+
+    async def run_job(_name, _job, *, code):
+        regular_jobs.append((clock, code))
+
+    monkeypatch.setattr(intelligence, "process_controls", lambda: controls)
+    monkeypatch.setattr(intelligence, "_scheduler_utc_now", lambda: clock)
+    monkeypatch.setattr(
+        intelligence, "_persisted_process_last_runs",
+        lambda: {"energy": started - timedelta(minutes=1)},
+    )
+    monkeypatch.setattr(intelligence, "harvest_refresh_pending", lambda: False)
+    monkeypatch.setattr("app.domains.register.refresh_exchange_rate_if_stale", lambda _actor: None)
+    monkeypatch.setattr(intelligence, "run_full_refresh", sweep)
+    monkeypatch.setattr(intelligence, "_run_integration_job", run_job)
+    monkeypatch.setattr(intelligence.asyncio, "sleep", sleep)
+
+    with pytest.raises(EndSimulation):
+        asyncio.run(intelligence._integration_loop_worker())
+
+    assert sweep_calls == [{"weather"}, {"energy", "weather"}, {"energy"}]
+    assert (started, "energy") in regular_jobs
+    assert all(code != "weather" for _, code in regular_jobs)

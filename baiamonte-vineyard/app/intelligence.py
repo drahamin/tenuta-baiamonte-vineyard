@@ -7166,7 +7166,7 @@ async def _integration_loop_worker() -> None:
     retry_after: dict[str, datetime] = {}
     last_exchange_refresh: date | None = None
     while True:
-        settings, controls, now = get_settings(), process_controls(), _scheduler_utc_now()
+        controls, now = process_controls(), _scheduler_utc_now()
         if controls["paused"]:
             await asyncio.sleep(60)
             continue
@@ -7191,7 +7191,7 @@ async def _integration_loop_worker() -> None:
             stale_codes = {
                 code for code in PROCESS_ORDER
                 if code not in {"full_refresh", "public_feed"}
-                and controls["processes"][code]["enabled"]
+                and due(code)
                 and (
                     code not in last_run
                     or now - last_run[code] >= timedelta(minutes=controls["processes"][code]["interval_minutes"] * 2)
@@ -7201,14 +7201,21 @@ async def _integration_loop_worker() -> None:
             try:
                 summary = await run_full_refresh(include_public_publish=False, scheduled=True, only_codes=stale_codes)
                 completed_names = set(summary.get("completed") or [])
-                integration_by_code = _PROCESS_INTEGRATION_NAMES
-                for code, integration_name in integration_by_code.items():
+                failed_names = summary.get("failed") or {}
+                for code in stale_codes:
+                    integration_name = _PROCESS_INTEGRATION_NAMES[code]
                     if integration_name in completed_names:
                         last_run[code] = now
+                        failure_counts.pop(code, None)
+                        retry_after.pop(code, None)
+                    elif integration_name in failed_names:
+                        last_run[code] = now
+                        failures = failure_counts.get(code, 0) + 1
+                        failure_counts[code] = failures
+                        retry_after[code] = _scheduler_retry_deadline(controls["processes"][code], failures)
             except ProcessAlreadyRunningError:
-                pass
-            await asyncio.sleep(60)
-            continue
+                await asyncio.sleep(60)
+                continue
         jobs: list[tuple[str, str, Any]] = []
         available = {
             "weather": ("home-assistant-weather", sync_home_assistant_weather),
