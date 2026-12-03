@@ -1,8 +1,8 @@
 {
   "manifest_schema": 1,
-  "release_id": "baiamonte-balanced-vehicle-references-1.11.181",
-  "release_version": "1.11.181",
-  "reviewed_base_commit": "c6be5059c35de69ea2a1b19094ace905f896316f",
+  "release_id": "baiamonte-compact-today-presence-1.11.182",
+  "release_version": "1.11.182",
+  "reviewed_base_commit": "eec431f0e99eac5f5a9d8b3f87060a6c554ef889",
   "expected_entrypoint": [
     "python3",
     "/entrypoint.py"
@@ -54,9 +54,9 @@
     "db/migrations/232_mobile_intake_source_drafts.sql": "1fac17fcfd633432de592062dc7cc998db85767175aaf965257b3f2385e8ec26",
     "db/migrations/233_mobile_intake_result_upgrade.sql": "dff48185a6e3534f8d6d9f58ddbe058783982fda0a85d6970cbdd7a074ec87e5",
     "db/migrations/234_direct_mobile_sessions.sql": "c6520b208fff4a7fe0c8067fd1287ae5ee53e7bb9b89b6ff424dbb4747657cd6",
-    "config.yaml": "c90527f33df4f2da0ccff56209654f8b3c651f0edb1102563fd8ae1bcc4ca66c",
+    "config.yaml": "c72412cf166e55ca19b9c849f03dbf4fb82036aac974a23c9af1640698fceaf0",
     "Dockerfile": "96cdf45df8764d463a3586a9ae381bf1240e91a09429a4c51e9e54b3b11edac2",
-    "CHANGELOG.md": "51ad2503ef8ffa727c912e3d10ace8368022e16bc135a8105814370e161494b0",
+    "CHANGELOG.md": "9e788930057ccb88e67376373b086ba0345fde39bcd17ef1c546ccefc2883893",
     "app/domains/enology_process.py": "393c647bde64716ad03394c3415ffa6e1f867aca9dff4b43d292b350d0e141b9",
     "app/domains/laffort_catalog.py": "e78ab698ae9be6c2b1150128b4a5cacf98618fdc9b4ba3dcc24cd81aabb252fc",
     "app/static/assets/enology-process.js": "ba0089c19c984d5e584ee118fc5601611eb2321bd0d5f3b423c126a2a7a959b7",
@@ -131,9 +131,9 @@
     "app/domains/display_presence.py": "a6a27f94c2e9d686feb01d90ddd9116cf7f52910d5014ea87bf63e6bab842960",
     "app/domains/camera_routes.py": "93c941c7cb18abeb7839725c0cb48608f6689dbca68619925601af5f54c1c523",
     "app/domains/dashboard_routes.py": "781fe18116af61d8c2fcc0ed7569f249e01afee99f4d60b26a1322d2569ba387",
-    "app/static/assets/estate-presence.js": "e1354b583f1f59a07f27208ca038d05163592827c6f2988d7d9d8e9905bfcd92",
+    "app/static/assets/estate-presence.js": "1c39d92764a4c53deba0e31c77de4a66908c5fd8a826be8f18416b8057082eea",
     "app/static/assets/today-presence.js": "fb5c1d9cb2179d851e4a99ba8a411ec9b39d17f452cfffbad0a230e7875952fc",
-    "app/static/assets/today-presence.css": "47329fb8ce38ffcb98e2ecdf8e681c25a8f0a11fbcc12ec0aa4997f3ca3ce19a",
+    "app/static/assets/today-presence.css": "544d38c1a619b4f29b803a2f70529385e7e212cae5eb3164a1691e9b6f64d49b",
     "system_whatsapp/package-lock.json": "612a93e925e83d624def03edb387df739de3f9dfff81aa538d4e237460d912f2",
     "app/static/assets/tv-work-calendar.js": "974f452eb242a89c91559afd94c278d6a0a8435e0818697a3152060b52199673",
     "app/domains/eufy_roster.py": "5b3f0226d6affcdbe50b63985eea6a876ed9d8cae4c437e971ad5fb1333f7abc"
