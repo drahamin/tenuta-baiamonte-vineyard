@@ -1,3 +1,7 @@
+## 1.11.194
+
+- Show Facebook reactions and comments and Instagram likes and comments on each post. Show Facebook Page Insights when Meta supplies them.
+
 ## 1.11.193
 
 - Keep the Admin Email close button visible while a message scrolls, use native dialog dismissal, and ignore message responses after dismissal.

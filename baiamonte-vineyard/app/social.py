@@ -275,12 +275,18 @@ def _account_insights(platform: str, external_id: str, token: str) -> dict[str, 
     """
     metrics = {
         "instagram": ("views", "reach", "profile_views", "accounts_engaged", "total_interactions"),
-        "facebook": ("page_impressions_unique", "page_post_engagements", "page_views_total"),
+        "facebook": ("page_media_view", "page_total_media_view_unique", "page_post_engagements", "page_views_total"),
     }.get(platform)
     if not metrics or not external_id:
         return {"available": False, "metrics": {}, "reason": "No supported account identity"}
     now = int(time.time())
-    params = {"period": "day", "since": now - 30 * 86400, "until": now}
+    period_days = 28 if platform == "facebook" else 30
+    # Facebook returns rolling 28-day values. Fetch recent window endpoints
+    # and choose the latest reported value, including for unique viewers.
+    if platform == "facebook":
+        params = {"period": "days_28", "since": now - 7 * 86400, "until": now}
+    else:
+        params = {"period": "day", "since": now - period_days * 86400, "until": now}
 
     def collect(result: dict[str, Any], values: dict[str, Any]) -> None:
         for row in result.get("data") or []:
@@ -289,8 +295,13 @@ def _account_insights(platform: str, external_id: str, token: str) -> dict[str, 
                 continue
             total = ((row.get("total_value") or {}).get("value"))
             if total is None:
-                samples = [item.get("value") for item in (row.get("values") or []) if isinstance(item.get("value"), (int, float))]
-                total = sum(samples) if samples else None
+                samples = [item for item in (row.get("values") or []) if isinstance(item.get("value"), (int, float))]
+                if samples:
+                    if platform == "facebook":
+                        latest = max(reversed(samples), key=lambda item: item.get("end_time") or "")
+                        total = latest["value"]
+                    else:
+                        total = sum(item["value"] for item in samples)
             if total is not None:
                 values[name] = total
 
@@ -309,7 +320,7 @@ def _account_insights(platform: str, external_id: str, token: str) -> dict[str, 
             except Exception as metric_error:
                 errors.append(f"{metric}: {str(metric_error)[:100]}")
     return {
-        "available": bool(values), "metrics": values, "period_days": 30,
+        "available": bool(values), "metrics": values, "period_days": period_days,
         "requested_metrics": list(metrics), "missing_metrics": [metric for metric in metrics if metric not in values],
         "reason": None if values else ("; ".join(errors)[:240] or "No insight values returned"),
     }
