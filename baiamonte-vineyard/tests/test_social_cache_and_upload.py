@@ -418,6 +418,30 @@ def test_social_insights_isolate_retired_metric_without_losing_supported_data(mo
     assert "views" in result["missing_metrics"]
 
 
+
+def test_facebook_insights_use_latest_rolling_value_without_summing(monkeypatch):
+    def graph(_path, _token, params):
+        assert params["period"] == "days_28"
+        assert "page_total_media_view_unique" in params["metric"]
+        assert "page_impressions_unique" not in params["metric"]
+        return {"data": [
+            {"name": "page_total_media_view_unique", "values": [
+                {"end_time": "2026-12-02T08:00:00+0000", "value": 52},
+                {"end_time": "2026-12-03T08:00:00+0000", "value": 0},
+                {"end_time": "2026-12-01T08:00:00+0000", "value": 40},
+            ]},
+            {"name": "page_views_total", "values": []},
+        ]}
+
+    monkeypatch.setattr(social_module, "_graph", graph)
+    result = social_module._account_insights("facebook", "page-id", "token")
+
+    assert result["available"] is True
+    assert result["period_days"] == 28
+    assert result["metrics"] == {"page_total_media_view_unique": 0}
+    assert "page_views_total" in result["missing_metrics"]
+
+
 def test_social_relationship_exports_use_safe_ten_day_cadence():
     social = read("app/social.py")
     html = read("app/static/index.html")

@@ -1,3 +1,7 @@
+## 1.11.193
+
+- Show Facebook reactions and comments and Instagram likes and comments on each post. Show Facebook Page Insights when Meta supplies them.
+
 ## 1.11.192
 
 - Show Instagram unfollowers across saved exports and expose Facebook Page followers and likes in Social.
