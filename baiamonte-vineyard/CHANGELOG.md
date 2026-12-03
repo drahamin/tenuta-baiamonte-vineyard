@@ -1,3 +1,7 @@
+## 1.11.181
+
+- Give each known vehicle a separate reference pool ordered by the latest human review. Ignore duplicated and conflicting parking crops when learning from reviews.
+
 ## 1.11.180
 
 - Process timestamped gate event images after short camera alerts end and restrict higher-resolution replacements to the same camera and event time.
