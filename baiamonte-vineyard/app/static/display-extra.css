@@ -484,8 +484,17 @@ header{height:10vh;min-height:72px}main{height:81vh;padding-left:3.2vw;padding-r
   font-size:var(--tv-label,11px);
   line-height:1.18;
 }
+@media(max-width:999px){
+  #tvLabs{grid-template-columns:minmax(0,1fr)}
+}
+#tvLabDate{flex:0 0 14ch;letter-spacing:.08em;text-align:right;white-space:nowrap}
+#tvLabDate:empty{display:none}
+@media(max-width:999px) and (max-height:800px){
+  .screen[data-screen="2"]>.intelligence-bottom{flex-basis:29vh}
+}
+.tv-lab-sample[hidden]{display:none}
 .tv-lab-sample>div{display:flex;justify-content:space-between;align-items:baseline;gap:.5vw}
-.tv-lab-sample>div b{font-size:1.15em}
+.tv-lab-sample>div b{min-width:0;overflow-wrap:anywhere;font-size:1.15em}
 .tv-lab-sample time{color:var(--muted);white-space:nowrap}
 .tv-lab-meta{color:var(--muted);text-align:right}
 .tv-lab-sample.review .tv-lab-review{color:var(--gold)}

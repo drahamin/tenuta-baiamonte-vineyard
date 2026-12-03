@@ -105,14 +105,17 @@ def test_tv_lab_card_shows_the_latest_samples_and_flags_review():
     assert "No review recorded" in javascript
     assert "sample.enologist_approval_required" in javascript
     assert "labs.samples" in javascript
-    assert ".tv-lab-sample" in css
+    assert "$('tvLabs').innerHTML=labDecisionBrief(d.labs)" in javascript
+    assert "function fitLabSamples()" in javascript
+    assert "card.getBoundingClientRect().bottom>bottom" in javascript
+    assert ".tv-lab-sample[hidden]{display:none}" in css
 
 
 def test_tv_overflow_lists_scroll_on_today_intelligence_planning_etna_and_communications():
     javascript = (ROOT / "app/static/display.js").read_text(encoding="utf-8")
     css = (ROOT / "app/static/display-extra.css").read_text(encoding="utf-8")
     assert "0:['tvTasks','tvNextDecision']" in javascript
-    assert "2:['tvLabs','tvAlerts']" in javascript
+    assert "2:['tvAlerts']" in javascript
     assert "if(screen===7)drawWorkCalendar()" in javascript
     assert "8:['tvCellarReadingReview']" in javascript
     assert "10:['tvEtnaNotices']" in javascript
@@ -122,7 +125,6 @@ def test_tv_overflow_lists_scroll_on_today_intelligence_planning_etna_and_commun
     assert "todayCanonicalTasks=d.system_status?.planning?.work_items?.length" in javascript
     assert "replaceTvOverflowList('tvEtnaNotices',notices.length?notices.map(" in javascript
     assert "replaceTvOverflowList('tvRecentCommunications',recent.map(" in javascript
-    assert "replaceTvOverflowList('tvLabs',labDecisionBrief(d.labs))" in javascript
     assert "nextWork.slice(0,8)" not in javascript
     assert "upcoming.slice(0,8)" not in javascript
     assert "notices.slice(0,5)" not in javascript
