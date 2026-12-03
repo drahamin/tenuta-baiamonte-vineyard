@@ -610,6 +610,8 @@ def _best_eufy_recognition_image(
     trigger: dict[str, Any],
     fallback_image: bytes,
     fallback_content_type: str,
+    *,
+    strict_event_match: bool = False,
 ) -> tuple[bytes, str, str]:
     """Prefer a larger still from an existing HomeBase recording.
 
@@ -623,6 +625,8 @@ def _best_eufy_recognition_image(
             detected_at = detected_at.replace(tzinfo=timezone.utc)
     except (TypeError, ValueError):
         detected_at = None
+    if strict_event_match and detected_at is None:
+        return fallback_image, fallback_content_type, "home_assistant_event_image"
     target_names = {
         _eufy_event_name(trigger.get("camera_name")),
         _eufy_event_name(trigger.get("camera_entity_id")),
@@ -635,7 +639,12 @@ def _best_eufy_recognition_image(
         return fallback_image, fallback_content_type, "home_assistant_event_image"
     for event in events:
         event_name = _eufy_event_name(event.get("device_name"))
-        if target_names and not any(
+        if not event_name:
+            continue
+        if strict_event_match:
+            if event_name not in target_names:
+                continue
+        elif target_names and not any(
             event_name == name or event_name in name or name in event_name
             for name in target_names
         ):
@@ -647,7 +656,7 @@ def _best_eufy_recognition_image(
             delta = abs((event_time - detected_at).total_seconds()) if detected_at else 0.0
         except (TypeError, ValueError):
             delta = 86_400.0
-        if detected_at and delta > 30 * 60:
+        if detected_at and delta > (90 if strict_event_match else 30 * 60):
             continue
         if event.get("recognition_image_url"):
             candidates.append((delta, event))
@@ -681,7 +690,7 @@ def _best_eufy_recognition_image(
         headers={"Authorization": f"Bearer {token}", "Accept": "image/jpeg,image/png,image/webp"},
     )
     try:
-        with urllib.request.urlopen(request, timeout=90) as response:
+        with urllib.request.urlopen(request, timeout=8 if strict_event_match else 90) as response:
             candidate = response.read(12 * 1024 * 1024)
             candidate_type = str(response.headers.get_content_type() or "image/jpeg")
         if not candidate or not candidate_type.startswith("image/"):
@@ -1769,6 +1778,32 @@ def _worker_vehicle_event_triggers(
     return result
 
 
+def _retained_gate_event_triggers(
+    camera_payload: dict[str, Any], gate_cameras: set[str], now: datetime,
+) -> list[dict[str, Any]]:
+    """Use the retained event image when a gate alert ended between polls."""
+    result = []
+    for camera in camera_payload.get("cameras") or []:
+        entity = camera.get("entity_id")
+        image_entity = camera.get("event_image_entity_id")
+        if entity not in gate_cameras or not image_entity or not camera.get("event_image_available"):
+            continue
+        try:
+            captured = datetime.fromisoformat(str(camera.get("event_image_captured_at") or "").replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if not captured.tzinfo or not timedelta(0) <= now - captured <= timedelta(minutes=25):
+            continue
+        result.append({
+            "camera_entity_id": entity,
+            "camera_name": camera.get("name"),
+            "event_image_entity_id": image_entity,
+            "detected_at": captured.isoformat(),
+            "event_types": ["retained_gate_event"],
+        })
+    return result
+
+
 def _wildlife_event_triggers(camera_payload: dict[str, Any]) -> list[dict[str, Any]]:
     """Select only animal/motion evidence from the fixed West Etna fox view."""
     result = []
@@ -1905,9 +1940,16 @@ def refresh_camera_awareness() -> dict[str, Any]:
     }
     from .domains.water_delivery_tracking import configured_water_delivery_cameras
     configured_vehicle_cameras.update(configured_water_delivery_cameras())
-    from .domains.security import configured_security_camera_ids
-    configured_vehicle_cameras.update(configured_security_camera_ids())
+    from .domains.security import GATE_ROLES, configured_security_camera_ids, security_camera_sources
+    security_sources = security_camera_sources(enabled_only=True)
+    configured_vehicle_cameras.update(configured_security_camera_ids(security_sources))
+    gate_cameras = {str(row["camera_entity_id"]) for row in security_sources if row["source_role"] in GATE_ROLES}
     vehicle_event_triggers = _worker_vehicle_event_triggers(payload, configured_vehicle_cameras)
+    retained_gate_triggers = _retained_gate_event_triggers(payload, gate_cameras, datetime.now(timezone.utc))
+    retained_cameras = {row["camera_entity_id"] for row in retained_gate_triggers}
+    security_triggers = retained_gate_triggers + [
+        row for row in vehicle_event_triggers if row["camera_entity_id"] not in retained_cameras
+    ]
     wildlife_event_triggers = _wildlife_event_triggers(payload)
     return {
         **event_result,
@@ -1917,6 +1959,7 @@ def refresh_camera_awareness() -> dict[str, Any]:
         "low_battery": len(active_battery_alerts),
         "named_edge_people_saved": named_people_saved,
         "vehicle_event_triggers": vehicle_event_triggers,
+        "security_event_triggers": security_triggers,
         "wildlife_event_triggers": wildlife_event_triggers,
     }
 
@@ -1935,7 +1978,7 @@ def refresh_camera_system() -> dict[str, Any]:
     awareness = refresh_camera_awareness()
     snapshot = refresh_camera_snapshot_cache()
     worker_vehicles = refresh_worker_vehicle_presence(event_triggers=awareness.get("vehicle_event_triggers"))
-    estate_security = refresh_estate_vehicle_security(event_triggers=awareness.get("vehicle_event_triggers"))
+    estate_security = refresh_estate_vehicle_security(event_triggers=awareness.get("security_event_triggers"))
     water_delivery = refresh_water_delivery_tracking(event_triggers=awareness.get("vehicle_event_triggers"))
     fox_watch = refresh_fox_watch(event_triggers=awareness.get("wildlife_event_triggers"))
     local_ai_check = run_camera_ai_weekly_check()

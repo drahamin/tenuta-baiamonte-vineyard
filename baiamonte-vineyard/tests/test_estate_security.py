@@ -125,6 +125,47 @@ def test_recognition_prefers_larger_stored_homebase_frame_and_carries_ai_metadat
     assert "image_source:homebase_stored_recording" in trigger["event_types"]
 
 
+def test_gate_frame_replacement_rejects_nearby_cameras_and_other_events():
+    from app.intelligence import _best_eufy_recognition_image
+
+    trigger = {"camera_name": "Rear Gate", "detected_at": "2026-12-03T08:00:00Z"}
+    frames = [
+        {"device_name": "Rear Gate 360", "start": "2026-12-03T08:00:00Z"},
+        {"device_name": "Rear Gate", "start": "2026-12-03T08:02:00Z"},
+    ]
+    for frame in frames:
+        frame["recognition_image_url"] = "/api/baiamonte_eufy/evidence/test/recognition-image"
+    with patch("app.intelligence._eufy_evidence_events", return_value=frames), patch(
+        "app.intelligence.urllib.request.urlopen",
+    ) as request:
+        assert _best_eufy_recognition_image("token", trigger, b"event", "image/jpeg", strict_event_match=True) == (
+            b"event", "image/jpeg", "home_assistant_event_image",
+        )
+    request.assert_not_called()
+
+
+def test_retained_gate_capture_survives_expired_alert_without_using_stale_images():
+    from datetime import datetime, timezone
+    from app.intelligence import _retained_gate_event_triggers
+
+    now = datetime(2026, 12, 3, 8, 15, tzinfo=timezone.utc)
+    camera = {
+        "entity_id": "camera.rear_gate",
+        "event_image_entity_id": "image.rear_gate_camera",
+        "event_image_available": True,
+        "event_image_captured_at": "2026-12-03T08:02:00Z",
+        "detections": {"vehicle": {"active": False}},
+    }
+    rows = _retained_gate_event_triggers({"cameras": [
+        camera,
+        {**camera, "entity_id": "camera.rear_gate_360", "event_image_captured_at": "2026-12-03T07:42:00Z"},
+        {**camera, "entity_id": "camera.kitchen"},
+    ]}, {"camera.rear_gate", "camera.rear_gate_360"}, now)
+    assert [(row["camera_entity_id"], row["detected_at"]) for row in rows] == [
+        ("camera.rear_gate", "2026-12-03T08:02:00+00:00"),
+    ]
+
+
 def test_plate_learning_combines_only_consistent_multi_frame_patterns():
     assert _merge_plate_patterns(["AB?23CD", "A?123CD"]) == "AB123CD"
     assert _merge_plate_patterns(["AB?23CD"]) is None
@@ -350,7 +391,7 @@ def test_parking_triggers_do_not_prevent_gate_archive_or_fallback(monkeypatch):
     monkeypatch.setattr(security, "home_assistant_token", lambda: "token")
     monkeypatch.setattr(intelligence, "_home_assistant_image", lambda *_, **__: (b"event", "image/jpeg"))
     monkeypatch.setattr(intelligence, "_best_eufy_recognition_image",
-                        lambda *args: (args[2], args[3], "test"))
+                        lambda *args, **_: (args[2], args[3], "test"))
     monkeypatch.setattr(security, "_unseen_stored_security_frames", lambda _, sources, **__: searched.extend(sources) or [])
     monkeypatch.setattr(security, "_next_gate_camera", lambda _: gate)
     monkeypatch.setattr(security, "_fresh_security_camera_image", lambda *_: (b"still", "image/jpeg"))
