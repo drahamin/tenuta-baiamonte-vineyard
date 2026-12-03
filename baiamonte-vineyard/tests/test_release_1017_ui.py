@@ -63,7 +63,7 @@ class Release1017UiTests(unittest.TestCase):
         self.assertIn("map.createPane('verifiedLandPane')", javascript)
         self.assertIn("window.L.svg({pane:'verifiedLandPane'", javascript)
         self.assertIn("window.L.featureGroup().addTo(map)", javascript)
-        self.assertIn("name==='Verified parcels & blocks'", javascript)
+        self.assertIn("'Baiamonte property boundaries':landLayer", javascript)
         self.assertIn("map.on('move zoom viewreset resize',redrawVerifiedLand)", javascript)
         self.assertIn("ensureMappedLandIsVisible", javascript)
         self.assertIn("map.getBounds().contains(bounds)", javascript)

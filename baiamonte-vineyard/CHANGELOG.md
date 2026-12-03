@@ -1,3 +1,7 @@
+## 1.11.184
+
+- Keep Atlas lines visible over the base map, give property boundaries and vine footprints separate visible controls, and add an expanded map view.
+
 ## 1.11.183
 
 - Keep cadastral boundaries separate from verified registered vine footprints and new vines pending registration. Show coverage for sheet 83 parcels 76, 77, 78, and 93 without guessing missing locations.
