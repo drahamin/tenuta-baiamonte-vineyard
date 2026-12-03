@@ -132,6 +132,37 @@ test('approved cards move out of review while other work dates stay pending',()=
   assert.equal(heading.textContent,'Worker submissions awaiting approval');
 });
 
+test('TV kiosk identity follows the local badge as it arrives, changes and disappears',()=>{
+  const display=fs.readFileSync(path.join(__dirname,'../app/static/display.js'),'utf8');
+  const elements=new Map(['tvKioskIdentity','tvKioskName','tvKioskDeviceId','tvKioskAddress'].map(id=>[id,{}]));
+  const classes=new Set();
+  const body={classList:{toggle(name,on){if(on)classes.add(name);else classes.delete(name)}}};
+  let sync;
+  const context=vm.createContext({
+    $:id=>elements.get(id)||null,
+    document:{body},
+    MutationObserver:class {constructor(update){sync=update} observe(){} disconnect(){}},
+  });
+  vm.runInContext(display.slice(display.indexOf('function connectTvKioskIdentity()'),display.indexOf('const trafficRefreshInFlight=')),context);
+  assert.equal(elements.get('tvKioskIdentity').hidden,true);
+  const badge={textContent:'Office Kiosk · A1B2C3D4 · 192.0.2.42'};
+  elements.set('rahamin-kiosk-id',badge);
+  sync();
+  assert.equal(elements.get('tvKioskIdentity').hidden,false);
+  assert.equal(elements.get('tvKioskName').textContent,'Office Kiosk');
+  assert.equal(elements.get('tvKioskDeviceId').textContent,'A1B2C3D4');
+  assert.equal(elements.get('tvKioskAddress').textContent,'192.0.2.42');
+  assert.ok(classes.has('tv-kiosk-identity-integrated'));
+  badge.textContent='Office Kiosk · 192.0.2.43';
+  sync();
+  assert.equal(elements.get('tvKioskDeviceId').textContent,'');
+  assert.equal(elements.get('tvKioskAddress').textContent,'192.0.2.43');
+  elements.delete('rahamin-kiosk-id');
+  sync();
+  assert.equal(elements.get('tvKioskIdentity').hidden,true);
+  assert.ok(!classes.has('tv-kiosk-identity-integrated'));
+});
+
 test('TV Etna uses the controlling VONA issue date alongside its aviation code',()=>{
   const display=fs.readFileSync(path.join(__dirname,'../app/static/display.js'),'utf8');
   const elements=new Map();
