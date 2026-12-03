@@ -666,7 +666,8 @@ def _relationship_history() -> dict[str, Any]:
         )
         if not imports:
             return {
-                "imports": [], "not_following_back": [], "not_followed_back": [], "recent_unfollowers": [], "recent_followers": [],
+                "imports": [], "not_following_back": [], "not_followed_back": [], "recent_unfollowers": [],
+                "recent_followers": [], "all_time_unfollowers": [],
                 "summary": {"mutual": 0, "follow_back_rate": None, "follower_change": 0, "following_change": 0, "import_count": 0},
                 "export_interval_days": SOCIAL_RELATIONSHIP_EXPORT_INTERVAL_DAYS, "export_due": True,
                 "next_export_due_at": None,
@@ -687,6 +688,7 @@ def _relationship_history() -> dict[str, Any]:
         )
         recent_unfollowers: list[dict[str, Any]] = []
         recent_followers: list[dict[str, Any]] = []
+        all_time_unfollowers: list[dict[str, Any]] = []
         if len(imports) > 1:
             prior_id = int(imports[1]["id"])
             recent_unfollowers = fetch_all(
@@ -701,6 +703,24 @@ def _relationship_history() -> dict[str, Any]:
                 "WHERE current.import_id=%s AND current.relationship_type='follower' AND old.id IS NULL ORDER BY current.username",
                 (prior_id, current_id),
             )
+            all_time_unfollowers = fetch_all(
+                "WITH timeline AS ("
+                "SELECT id,LEAD(id) OVER (ORDER BY imported_at,id) next_id,"
+                "LEAD(imported_at) OVER (ORDER BY imported_at,id) next_at "
+                "FROM social_relationship_imports WHERE estate_id=%s AND platform='instagram' AND validation_status='accepted'"
+                "), losses AS ("
+                "SELECT prior.username,MIN(t.next_at) first_detected_at,MAX(t.next_at) last_detected_at,"
+                "COUNT(*) times_detected "
+                "FROM timeline t JOIN social_relationship_members prior ON prior.import_id=t.id AND prior.relationship_type='follower' "
+                "LEFT JOIN social_relationship_members later ON later.import_id=t.next_id "
+                "AND later.relationship_type='follower' AND later.username=prior.username "
+                "WHERE t.next_id IS NOT NULL AND later.id IS NULL GROUP BY prior.username"
+                ") SELECT l.*, (current.id IS NOT NULL) follows_now FROM losses l "
+                "LEFT JOIN social_relationship_members current ON current.import_id=%s "
+                "AND current.relationship_type='follower' AND current.username=l.username "
+                "ORDER BY l.last_detected_at DESC,l.username",
+                (estate_id(), current_id),
+            )
         mutual_row = fetch_one(
             "SELECT COUNT(*) mutual FROM social_relationship_members follower JOIN social_relationship_members following "
             "ON following.import_id=follower.import_id AND following.relationship_type='following' AND following.username=follower.username "
@@ -708,7 +728,8 @@ def _relationship_history() -> dict[str, Any]:
             (current_id,),
         ) or {}
         import_count_row = fetch_one(
-            "SELECT COUNT(*) import_count FROM social_relationship_imports WHERE estate_id=%s AND platform='instagram' AND validation_status='accepted'",
+            "SELECT COUNT(*) import_count,MIN(imported_at) history_started_at FROM social_relationship_imports "
+            "WHERE estate_id=%s AND platform='instagram' AND validation_status='accepted'",
             (estate_id(),),
         ) or {}
         follower_count = int(imports[0].get("followers_count") or 0)
@@ -723,7 +744,8 @@ def _relationship_history() -> dict[str, Any]:
         return {
             "imports": imports, "not_following_back": not_following_back,
             "not_followed_back": not_followed_back, "recent_unfollowers": recent_unfollowers,
-            "recent_followers": recent_followers,
+            "recent_followers": recent_followers, "all_time_unfollowers": all_time_unfollowers,
+            "unfollowers_history_started_at": import_count_row.get("history_started_at"),
             "summary": {
                 "followers": follower_count, "following": following_count, "mutual": mutual,
                 "follow_back_rate": round((mutual / following_count) * 100, 1) if following_count else None,
@@ -731,6 +753,7 @@ def _relationship_history() -> dict[str, Any]:
                 "follower_change": follower_count - prior_followers,
                 "following_change": following_count - prior_following,
                 "new_followers": len(recent_followers), "recent_unfollowers": len(recent_unfollowers),
+                "all_time_unfollowers": len(all_time_unfollowers),
                 "not_following_back": len(not_following_back), "not_followed_back": len(not_followed_back),
                 "import_count": int(import_count_row.get("import_count") or 0),
             },
@@ -741,7 +764,8 @@ def _relationship_history() -> dict[str, Any]:
         }
     except Exception:
         return {
-            "imports": [], "not_following_back": [], "not_followed_back": [], "recent_unfollowers": [], "recent_followers": [],
+            "imports": [], "not_following_back": [], "not_followed_back": [], "recent_unfollowers": [],
+            "recent_followers": [], "all_time_unfollowers": [],
             "summary": {"mutual": 0, "follow_back_rate": None, "follower_change": 0, "following_change": 0, "import_count": 0},
             "export_interval_days": SOCIAL_RELATIONSHIP_EXPORT_INTERVAL_DAYS, "export_due": False,
             "next_export_due_at": None,
