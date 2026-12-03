@@ -1,3 +1,7 @@
+## 1.11.182
+
+- Compact the Today presence card and use its full width for earlier sightings when nobody is currently reported on site.
+
 ## 1.11.181
 
 - Give each known vehicle a separate reference pool ordered by the latest human review. Ignore duplicated and conflicting parking crops when learning from reviews.

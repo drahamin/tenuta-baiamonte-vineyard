@@ -30,5 +30,8 @@ function estatePresenceMarkup(payload,prefix){
   }).join('');
   const areas=cameraActivity
     ? `<div class="${prefix}-presence-group ${prefix}-presence-camera"><span>Person detected by Eufy</span><div>${cameraActivity}</div></div>`:'';
-  return `<div class="${prefix}-presence-group ${prefix}-presence-current"><span>Latest activity</span><div>${now}</div></div>${history}${areas}`;
+  const latest=prefix==='today'&&!current.length
+    ? `<div class="today-presence-idle">${now}</div>`
+    : `<div class="${prefix}-presence-group ${prefix}-presence-current"><span>Latest activity</span><div>${now}</div></div>`;
+  return latest+history+areas;
 }
