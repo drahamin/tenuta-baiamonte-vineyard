@@ -397,17 +397,62 @@ function renderTodayTreatmentDecision(decision, weather){
     ['Wind',weather.wind_kph,' km/h'],['Soil',weather.soil_moisture_pct,'%']
   ].map(([label,value,unit])=>`<span><small>${label}</small><b>${value==null?'—':fmt(value)+unit}</b></span>`).join('');
 }
+function etnaAfterDark(now){
+  // NOAA solar position approximation at Mount Etna, independent of the kiosk time zone.
+  const radians=Math.PI/180,year=now.getUTCFullYear(),yearStart=Date.UTC(year,0,1);
+  const yearLength=Date.UTC(year+1,0,1)-yearStart;
+  const phase=2*Math.PI*(now-yearStart-43200000)/yearLength;
+  const equationOfTime=229.18*(0.000075+0.001868*Math.cos(phase)-0.032077*Math.sin(phase)
+    -0.014615*Math.cos(2*phase)-0.040849*Math.sin(2*phase));
+  const declination=0.006918-0.399912*Math.cos(phase)+0.070257*Math.sin(phase)
+    -0.006758*Math.cos(2*phase)+0.000907*Math.sin(2*phase)-0.002697*Math.cos(3*phase)+0.00148*Math.sin(3*phase);
+  const latitude=37.75*radians,longitude=15;
+  const utcMinutes=now.getUTCHours()*60+now.getUTCMinutes();
+  const hourAngle=((utcMinutes+equationOfTime+4*longitude)/4-180)*radians;
+  const sinElevation=Math.sin(latitude)*Math.sin(declination)+Math.cos(latitude)*Math.cos(declination)*Math.cos(hourAngle);
+  return sinElevation<=Math.sin(-0.833*radians);
+}
+function renderEtnaCamera(e,now=new Date()){
+  const thermalPriority=['ENT','EMOT','EMCT','EBT'];
+  const available=(e.webcams||[]).filter(camera=>camera.available&&camera.image_url);
+  const thermal=thermalPriority.map(code=>available.find(camera=>String(camera.code).toUpperCase()===code)).filter(Boolean);
+  const afterDark=etnaAfterDark(now);
+  const cameras=afterDark?thermal:[...available.filter(camera=>!thermal.includes(camera)),...thermal];
+  const image=$('tvEtnaCamera'),card=image.closest('.tv-etna-camera');
+  const version=JSON.stringify([cameras.map(camera=>camera.image_url),e.webcam_updated_utc,e.webcam_checked_at,afterDark]);
+  if(image.dataset.cameraVersion===version)return;
+  image.dataset.cameraVersion=version;
+  image.hidden=false;
+  const showCamera=index=>{
+    const camera=cameras[index];
+    if(!camera){
+      image.onload=null;
+      image.onerror=null;
+      image.src='assets/baiamonte-logo.png';
+      card?.classList.add('placeholder');
+      $('tvEtnaCameraName').textContent='INGV surveillance';
+      $('tvEtnaCameraTime').textContent=afterDark?'Thermal camera temporarily unavailable':'Camera temporarily unavailable';
+      return;
+    }
+    const isThermal=thermal.includes(camera);
+    const cameraVersion=[camera.image_url,e.webcam_updated_utc,e.webcam_checked_at].filter(Boolean).join('|');
+    image.onerror=()=>showCamera(index+1);
+    image.onload=()=>card?.classList.remove('placeholder');
+    image.src=`${camera.image_url}${camera.image_url.includes('?')?'&':'?'}v=${encodeURIComponent(cameraVersion)}`;
+    $('tvEtnaCameraName').textContent=isThermal?`${camera.name||camera.code} · Thermal infrared`:camera.name||'INGV camera';
+    $('tvEtnaCameraTime').textContent=e.webcam_updated_utc?`Updated ${e.webcam_updated_utc} UTC`:e.webcam_checked_at?`Checked ${new Date(e.webcam_checked_at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',timeZone:displayTimeZone})}`:'Official INGV image';
+  };
+  showCamera(0);
+}
 function renderEtnaDisplay(e){
-  const activity=e.activity||{},active=Boolean(activity.active),status=$('tvEtnaStatus'),hero=$('tvEtnaHero'),events=e.seismic_events||[],notices=e.communications||[],camera=(e.webcams||[]).find(item=>item.available)||(e.webcams||[])[0],ash=e.ash_advisory||{},magnitudes=events.filter(item=>item.magnitude!=null).map(item=>Number(item.magnitude)).filter(Number.isFinite),maxMagnitude=magnitudes.length?Math.max(...magnitudes):null;
+  const activity=e.activity||{},active=Boolean(activity.active),status=$('tvEtnaStatus'),hero=$('tvEtnaHero'),events=e.seismic_events||[],notices=e.communications||[],ash=e.ash_advisory||{},magnitudes=events.filter(item=>item.magnitude!=null).map(item=>Number(item.magnitude)).filter(Number.isFinite),maxMagnitude=magnitudes.length?Math.max(...magnitudes):null;
   hero.className=`tv-etna-hero ${active?'erupting':'monitoring'}`;
   status.className=`traffic-status ${active?'warning':e.generated_at?'online':'offline'}`;
   status.textContent=active?'Official activity notice':e.fresh===false?'Cached official sources':e.generated_at?'Official monitoring':'Waiting for INGV';
   $('tvEtnaState').textContent=activity.label||'Checking official sources';
   const noticeIssuedAt=activity.vona_controls?(e.current_vona?.issued_at||activity.source?.issued_at):(activity.source?.sent_at||activity.since);
   $('tvEtnaDetail').textContent=active?`Notice issued ${noticeIssuedAt?new Date(noticeIssuedAt).toLocaleString([],{timeZone:displayTimeZone}):'recently'} · follow official instructions`:`Baiamonte · northern slopes · checked ${e.generated_at?new Date(e.generated_at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',timeZone:displayTimeZone}):'—'}`;
-  const image=$('tvEtnaCamera');
-  image.hidden=false;image.onerror=()=>{image.onerror=null;image.src='assets/baiamonte-logo.png';image.closest('.tv-etna-camera')?.classList.add('placeholder')};image.onload=()=>{if(!image.src.includes('baiamonte-logo.png'))image.closest('.tv-etna-camera')?.classList.remove('placeholder')};
-  if(camera){const cameraVersion=String([camera.image_url,e.webcam_updated_utc,e.webcam_checked_at].filter(Boolean).join('|')),nextSource=`${camera.image_url}${camera.image_url.includes('?')?'&':'?'}v=${encodeURIComponent(cameraVersion)}`;if(image.dataset.cameraVersion!==cameraVersion){image.dataset.cameraVersion=cameraVersion;image.src=nextSource}$('tvEtnaCameraName').textContent=camera.name||'INGV camera';$('tvEtnaCameraTime').textContent=e.webcam_updated_utc?`Updated ${e.webcam_updated_utc} UTC`:e.webcam_checked_at?`Checked ${new Date(e.webcam_checked_at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',timeZone:displayTimeZone})}`:'Official INGV image'}else{delete image.dataset.cameraVersion;image.src='assets/baiamonte-logo.png';image.closest('.tv-etna-camera')?.classList.add('placeholder');$('tvEtnaCameraName').textContent='INGV surveillance';$('tvEtnaCameraTime').textContent='Camera temporarily unavailable'}
+  renderEtnaCamera(e);
   const dateLabel=value=>{
     const stamp=Date.parse(value||'');
     return Number.isFinite(stamp)?new Date(stamp).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',timeZone:displayTimeZone}):'—';
