@@ -44,7 +44,8 @@ function renderSocialAudit(data) {
   const currentFollowers = preferImport ? latestImport.followers_count ?? rel.followers ?? currentInstagram.followers_count ?? 0 : currentInstagram.followers_count ?? data.instagram?.account?.followers_count ?? rel.followers ?? 0;
   const currentFollowing = preferImport ? latestImport.following_count ?? rel.following ?? currentInstagram.following_count ?? 0 : currentInstagram.following_count ?? data.instagram?.account?.follows_count ?? rel.following ?? 0;
   const namedCoverage = rel.followers == null ? 'no complete named export' : `${fmt(rel.followers)} named in latest valid export${preferImport ? ' · newest trusted source' : ''}`;
-  const engagements = Number(facebook.total_engagements || 0) + Number(instagram.total_engagements || 0);
+  const facebookLimited = data.facebook?.engagement_limited === true;
+  const engagements = Number(facebook.total_engagements ?? facebook.shares ?? 0) + Number(instagram.total_engagements || 0);
   const posts30 = Number(facebook.posts_30d || 0) + Number(instagram.posts_30d || 0);
   $('socialAuditMetrics').innerHTML = [
     socialAuditMetric('Instagram followers', fmt(currentFollowers), namedCoverage, Number(summary.net_change_30d || 0) < 0 ? 'loss' : 'gain'),
@@ -53,7 +54,9 @@ function renderSocialAudit(data) {
     socialAuditMetric('Net audience · 30d', socialSigned(summary.net_change_30d || 0), `+${fmt(summary.net_follows_30d || 0)} gained · −${fmt(summary.net_unfollows_30d || 0)} lost`, Number(summary.net_change_30d || 0) < 0 ? 'loss' : 'gain'),
     socialAuditMetric('Named changes', `${fmt(rel.new_followers || 0)} / ${fmt(rel.recent_unfollowers || 0)}`, 'new followers / unfollowers · latest comparison'),
     socialAuditMetric('Publishing · 30d', fmt(stats.published_30d || 0), `${fmt(stats.failed_30d || 0)} failed attempts`, Number(stats.failed_30d || 0) > 0 ? 'attention' : ''),
-    socialAuditMetric('Recent post activity', fmt(posts30), `${fmt(engagements)} reactions, comments and shares in cache`),
+    socialAuditMetric('Recent post activity', fmt(posts30), facebookLimited
+      ? `${fmt(engagements)} in cache · Facebook reactions and comments unavailable`
+      : `${fmt(engagements)} reactions, comments and shares in cache`),
     socialAuditMetric('Audit evidence', fmt(Number(coverage.snapshot_count || 0) + Number(rel.import_count || 0)), `${fmt(coverage.snapshot_count || 0)} API snapshots · ${fmt(rel.import_count || 0)} official imports`)
   ].join('');
   const fbInsights = data.facebook?.insights || {}, igInsights = data.instagram?.insights || {};

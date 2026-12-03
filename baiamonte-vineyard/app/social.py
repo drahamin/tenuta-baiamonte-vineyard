@@ -235,7 +235,7 @@ def social_media(network: str, post_id: str) -> tuple[bytes, str]:
     return content, content_type
 
 
-def _post_stats(posts: list[dict[str, Any]]) -> dict[str, Any]:
+def _post_stats(posts: list[dict[str, Any]], *, engagement_limited: bool = False) -> dict[str, Any]:
     images = sum(1 for row in posts if row.get("full_picture") or str(row.get("media_type") or "").upper() in {"IMAGE", "CAROUSEL_ALBUM"})
     videos = sum(1 for row in posts if "VIDEO" in str(row.get("media_type") or row.get("status_type") or "").upper())
     reactions = sum(int(((row.get("reactions") or {}).get("summary") or {}).get("total_count") or row.get("like_count") or 0) for row in posts)
@@ -258,9 +258,10 @@ def _post_stats(posts: list[dict[str, Any]]) -> dict[str, Any]:
     total_engagements = reactions + comments + shares
     return {
         "cached_posts": len(posts), "images": images, "videos": videos,
-        "reactions": reactions, "comments": comments, "shares": shares,
-        "total_engagements": total_engagements,
-        "average_engagements": round(total_engagements / len(posts), 1) if posts else 0,
+        "reactions": None if engagement_limited else reactions,
+        "comments": None if engagement_limited else comments, "shares": shares,
+        "total_engagements": None if engagement_limited else total_engagements,
+        "average_engagements": None if engagement_limited else (round(total_engagements / len(posts), 1) if posts else 0),
         "posts_30d": recent,
         "last_post_at": newest.isoformat() if newest else None,
     }
@@ -781,6 +782,22 @@ def _update_relationship_export_reminder() -> dict[str, Any]:
     return relationships
 
 
+def _facebook_published_posts(page_id: str, token: str) -> tuple[list[dict[str, Any]], bool]:
+    path = f"{page_id}/published_posts"
+    basic_fields = "id,message,created_time,permalink_url,full_picture,status_type,shares"
+    try:
+        result = _graph(path, token, {
+            "fields": basic_fields + ",reactions.limit(0).summary(true),comments.limit(0).summary(true)",
+            "limit": 25,
+        })
+    except MetaGraphError as error:
+        if "pages_read_user_content" not in str(error):
+            raise
+        result = _graph(path, token, {"fields": basic_fields, "limit": 25})
+        return result.get("data") or [], True
+    return result.get("data") or [], False
+
+
 def social_dashboard(refresh: bool = False) -> dict[str, Any]:
     settings = get_settings()
     token = settings.meta_page_access_token or settings.whatsapp_access_token
@@ -813,9 +830,10 @@ def social_dashboard(refresh: bool = False) -> dict[str, Any]:
             output[channel].update({
                 "connected": True, "live_connected": channel_fresh,
                 "posts": saved.get("posts") or [], "account": saved.get("account") or {}, "insights": saved_insights or {},
+                "engagement_limited": bool(saved.get("engagement_limited")),
                 "error": None if channel_fresh else channel_status.get("error"),
             })
-            output["stats"][channel] = _post_stats(output[channel]["posts"])
+            output["stats"][channel] = _post_stats(output[channel]["posts"], engagement_limited=output[channel]["engagement_limited"])
     if not token:
         message = "Add the permanent Meta system-user token in the protected app configuration"
         output["facebook"]["error"] = message
@@ -844,10 +862,10 @@ def social_dashboard(refresh: bool = False) -> dict[str, Any]:
                 "followers_count": page_metrics.get("followers_count", page_metrics.get("fan_count")),
                 "fan_count": page_metrics.get("fan_count"),
             }
-            facebook_fields: dict[str, Any] = {"fields": "id,message,created_time,permalink_url,full_picture,status_type,shares,reactions.limit(0).summary(true),comments.limit(0).summary(true)", "limit": 25}
-            result = _graph(f"{page['id']}/published_posts", page_token, facebook_fields)
-            facebook_new = result.get("data") or []
-            output["facebook"].update({"connected": True, "live_connected": True, "posts": _merge_posts(output["facebook"]["posts"], facebook_new), "error": None})
+            facebook_new, engagement_limited = _facebook_published_posts(str(page["id"]), page_token)
+            output["facebook"].update({"connected": True, "live_connected": True,
+                                       "posts": _merge_posts(output["facebook"]["posts"], facebook_new),
+                                       "engagement_limited": engagement_limited, "error": None})
             output["facebook"]["insights"] = _account_insights("facebook", str(page["id"]), page_token)
             output["cache"]["new_posts"] += len([row for row in facebook_new if row.get("id") not in {old.get("id") for old in (cached.get("facebook", {}).get("posts") or [])}])
             _store_audience_snapshot("facebook", output["facebook"]["account"])
@@ -891,7 +909,8 @@ def social_dashboard(refresh: bool = False) -> dict[str, Any]:
         output["cache"].update({"available": True, "last_checked_at": checked})
         _write_cache({
             "last_checked_at": checked,
-            "facebook": {"account": output["facebook"]["account"], "posts": output["facebook"]["posts"]},
+            "facebook": {"account": output["facebook"]["account"], "posts": output["facebook"]["posts"],
+                         "engagement_limited": bool(output["facebook"].get("engagement_limited"))},
             "instagram": {"account": output["instagram"]["account"], "posts": output["instagram"]["posts"]},
             "insights": {"facebook": output["facebook"].get("insights") or {}, "instagram": output["instagram"].get("insights") or {}},
             "channel_status": {
@@ -900,7 +919,8 @@ def social_dashboard(refresh: bool = False) -> dict[str, Any]:
             },
         })
     for channel in ("facebook", "instagram"):
-        output["stats"][channel] = _post_stats(output[channel]["posts"])
+        output["stats"][channel] = _post_stats(output[channel]["posts"],
+                                               engagement_limited=bool(output[channel].get("engagement_limited")))
     return json_ready(output)
 
 

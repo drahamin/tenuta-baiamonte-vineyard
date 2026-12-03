@@ -591,7 +591,7 @@ function renderSocial(){
     const identity=$(`${prefix}Identity`),diagnostic=$(`${prefix}Diagnostic`),node=$(`${prefix}Posts`),items=channel.posts||[],account=channel.account||{};
     identity.textContent=account.name||account.username||account.id||'Not connected';
     diagnostic.className=`social-diagnostic ${channel.live_connected?'good':'error'}`;
-    diagnostic.innerHTML=channel.live_connected?`<b>Connected live</b><span>${esc(account.name||account.username||network)}${account.id?` · ${esc(account.id)}`:''}</span>`:`<b>${channel.connected?'Showing cached posts':channel.configured?'Connection needs attention':'Setup required'}</b><span>${esc(channel.error||cache.refresh_error||'Add protected Meta credentials in Home Assistant app configuration.')}</span>`;
+    diagnostic.innerHTML=channel.live_connected?`<b>${channel.engagement_limited?'Posts connected':'Connected live'}</b><span>${esc(account.name||account.username||network)}${account.id?` · ${esc(account.id)}`:''}${channel.engagement_limited?' · Reactions and comments unavailable':''}</span>`:`<b>${channel.connected?'Showing cached posts':channel.configured?'Connection needs attention':'Setup required'}</b><span>${esc(channel.error||cache.refresh_error||'Add protected Meta credentials in Home Assistant app configuration.')}</span>`;
     node.classList.toggle('empty',!items.length);
     node.innerHTML=items.length?items.map(row=>socialPost(row,network,network==='Facebook'?instagramImages.get(socialCaptionKey(row))||'':'' )).join(''):`No recent ${network} posts are available.`;
   }
