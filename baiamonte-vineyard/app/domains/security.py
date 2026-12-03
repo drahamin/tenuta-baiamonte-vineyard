@@ -693,22 +693,35 @@ def _reviewed_parking_references(
     if not known_ids:
         return {}
     bounds = ""
-    params = (estate_id(), camera)
+    params = (estate_id(), camera, *sorted(known_ids))
+    placeholders = ",".join(["%s"] * len(known_ids))
     if observed_at is not None:
         bounds = "AND m.movement_state='parked' AND m.observed_at BETWEEN %s AND %s "
         params += (observed_at - PARKING_REFERENCE_MAX_AGE, observed_at)
     candidates = fetch_all(
-        "SELECT m.known_vehicle_id,m.evidence_id,m.front_direction "
+        "WITH reviewed AS ("
+        "SELECT m.id,m.known_vehicle_id,m.evidence_id,m.front_direction,m.observed_at,"
+        "COALESCE(m.reviewed_at,m.observed_at) reviewed_at,"
+        "ROW_NUMBER() OVER (PARTITION BY m.known_vehicle_id,m.evidence_id "
+        "ORDER BY COALESCE(m.reviewed_at,m.observed_at) DESC,m.observed_at DESC,m.id) duplicate_rank "
         "FROM estate_vehicle_movements m "
         "JOIN worker_camera_evidence e ON e.estate_id=m.estate_id AND e.id=m.evidence_id "
         "JOIN estate_known_vehicles k ON k.estate_id=m.estate_id AND k.id=m.known_vehicle_id AND k.active=1 "
-        "WHERE m.estate_id=%s AND m.camera_entity_id=%s AND m.review_status='confirmed' "
+        f"WHERE m.estate_id=%s AND m.camera_entity_id=%s AND m.known_vehicle_id IN ({placeholders}) "
+        "AND m.review_status='confirmed' "
         "AND m.reviewed_by IS NOT NULL AND m.reviewed_by NOT IN ('','automatic_known_vehicle','automatic_parking_repeat','parking_evidence_reconciliation') "
         "AND e.camera_entity_id=m.camera_entity_id AND e.source_kind='security_vehicle_crop' "
         "AND (e.legal_hold=1 OR e.retention_until>UTC_TIMESTAMP()) "
-        f"{bounds}ORDER BY m.observed_at DESC,m.id LIMIT 60",
+        f"{bounds}), ranked AS ("
+        "SELECT *,ROW_NUMBER() OVER (PARTITION BY known_vehicle_id "
+        "ORDER BY reviewed_at DESC,observed_at DESC,id) vehicle_rank FROM reviewed WHERE duplicate_rank=1) "
+        "SELECT known_vehicle_id,evidence_id,front_direction FROM ranked WHERE vehicle_rank<=12 "
+        "ORDER BY vehicle_rank,reviewed_at DESC,observed_at DESC,id",
         params,
     )
+    owners: dict[str, set[str]] = {}
+    for item in candidates:
+        owners.setdefault(str(item["evidence_id"]), set()).add(str(item["known_vehicle_id"]))
     references: dict[str, list[bytes]] = {}
     seen: set[str] = set()
     directions: dict[str, set[str]] = {}
@@ -717,7 +730,7 @@ def _reviewed_parking_references(
             vehicle_id, evidence_id = str(item["known_vehicle_id"]), str(item["evidence_id"])
             direction = str(item.get("front_direction") or "unclear")
             views = references.get(vehicle_id, [])
-            if vehicle_id not in known_ids or evidence_id in seen or len(views) >= samples_per_vehicle:
+            if len(owners[evidence_id]) != 1 or evidence_id in seen or len(views) >= samples_per_vehicle:
                 continue
             if (not views and len(references) >= 4) or (prefer_variety and direction in directions.get(vehicle_id, set())):
                 continue

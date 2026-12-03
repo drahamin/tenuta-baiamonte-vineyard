@@ -166,6 +166,42 @@ def test_retained_gate_capture_survives_expired_alert_without_using_stale_images
     ]
 
 
+def test_parking_references_prefer_latest_human_review_and_exclude_conflicting_crops(monkeypatch):
+    import io
+    from PIL import Image
+    from app.domains import security
+
+    records = [
+        {"known_vehicle_id": "golf", "evidence_id": "golf-new", "front_direction": "left"},
+        {"known_vehicle_id": "opel", "evidence_id": "opel-new", "front_direction": "left"},
+        {"known_vehicle_id": "golf", "evidence_id": "ambiguous", "front_direction": "right"},
+        {"known_vehicle_id": "opel", "evidence_id": "ambiguous", "front_direction": "right"},
+        {"known_vehicle_id": "golf", "evidence_id": "golf-side", "front_direction": "right"},
+        {"known_vehicle_id": "opel", "evidence_id": "opel-side", "front_direction": "right"},
+    ]
+    loaded = []
+    def fetch(query, params):
+        assert "PARTITION BY m.known_vehicle_id,m.evidence_id" in query
+        assert "PARTITION BY known_vehicle_id" in query
+        assert "ORDER BY reviewed_at DESC,observed_at DESC,id" in query
+        assert "automatic_parking_repeat" in query
+        assert params == ("estate", "camera.parking", "golf", "opel")
+        return records
+
+    def read(evidence_id):
+        loaded.append(evidence_id)
+        content = io.BytesIO()
+        Image.new("RGB", (100, 50), "gray").save(content, "JPEG")
+        return {}, content.getvalue()
+
+    monkeypatch.setattr(security, "estate_id", lambda: "estate")
+    monkeypatch.setattr(security, "fetch_all", fetch)
+    monkeypatch.setattr(security, "read_camera_evidence", read)
+    result = security._reviewed_parking_references("camera.parking", {"golf", "opel"})
+    assert {vehicle: len(crops) for vehicle, crops in result.items()} == {"golf": 2, "opel": 2}
+    assert loaded == ["golf-new", "opel-new", "golf-side", "opel-side"]
+
+
 def test_plate_learning_combines_only_consistent_multi_frame_patterns():
     assert _merge_plate_patterns(["AB?23CD", "A?123CD"]) == "AB123CD"
     assert _merge_plate_patterns(["AB?23CD"]) is None
