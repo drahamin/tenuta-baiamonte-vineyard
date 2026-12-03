@@ -1,3 +1,8 @@
+## 1.11.176
+
+- Retire the secondary webserver ERP sync and its Admin controls. Vineyard releases install independently through Home Assistant.
+- Share Home Assistant snapshots across weather consumers, reuse unchanged TV camera images, and honor retry delays during scheduled recovery.
+
 ## 1.11.175
 
 - Show the latest valid TV weather reading per sensor and flag missing or older readings. Keep prior-day rain out of today’s total.

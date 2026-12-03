@@ -153,8 +153,7 @@ from .models import (
     WeatherObservationCreate,
 )
 from .quick_entry import save_quick_entry
-from .remote_erp import locked_reporting_record, remote_camera_loop, remote_command_loop, remote_erp_loop, router as remote_erp_router
-from .mobile_intake_sync import remote_mobile_intake_loop
+from .remote_erp import locked_reporting_record
 from .service import audit, estate_id, json_ready, new_id, season_for_year
 from .tank_labels import (
     CELLAR_STAGES,
@@ -332,10 +331,6 @@ async def lifespan(_: FastAPI):
     tasks = [
         asyncio.create_task(integration_loop()),
         asyncio.create_task(power_continuity_loop()),
-        asyncio.create_task(remote_erp_loop()),
-        asyncio.create_task(remote_command_loop()),
-        asyncio.create_task(remote_camera_loop()),
-        asyncio.create_task(remote_mobile_intake_loop()),
         asyncio.create_task(season_rollover_loop(rollover)),
     ]
     try:
@@ -366,7 +361,6 @@ async def attribute_database_queries(request: Request, call_next):
     finally:
         reset_query_context(token)
 app.include_router(admin_router)
-app.include_router(remote_erp_router)
 app.include_router(network_operations_router)
 app.include_router(alerts_intake_router)
 app.include_router(communications_gmail_router)

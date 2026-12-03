@@ -21,7 +21,6 @@ function deferWorkspaceScript(method,filename){
   window[method]=load;
 }
 deferWorkspaceScript('loadAdminNetwork','network-operations');
-deferWorkspaceScript('loadRemoteErp','remote-erp');
 
 /* Release 1.7 startup and on-demand resource loading. */
 let fullWorkspaceYear=0;
@@ -53,7 +52,7 @@ function dedicatedWorkspaceLoader(view){
   const loaders={
     'admin-ai':()=>loadAdminAi(), 'admin-docs':()=>loadSystemDocs(),
     'admin-network':()=>window.loadAdminNetwork?.(), 'admin-security':()=>window.loadSecurityWorkspace?.(),
-    'admin-remote-erp':()=>window.loadRemoteErp?.(), 'admin-ivr':()=>loadViewFeatureBase(view),
+    'admin-ivr':()=>loadViewFeatureBase(view),
     'tv-config':()=>loadTvConfig(), mail:()=>loadViewFeatureBase(view),
     whatsapp:()=>loadViewFeatureBase(view), social:()=>loadSocial(),
     cameras:()=>loadCameraDashboard(), solar:()=>window.loadSolarWorkspace?.(), water:()=>window.loadWaterWorkspace?.(),

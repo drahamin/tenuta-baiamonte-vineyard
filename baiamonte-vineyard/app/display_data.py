@@ -544,7 +544,7 @@ def _home_assistant_display_data(force: bool = False) -> dict[str, Any]:
 
     A full Home Assistant state inventory is comparatively expensive and the
     operations UI can request status, weather and TV data at nearly the same
-    moment.  Ten seconds keeps controls and weather current while preventing
+    moment. The short cache keeps controls and weather current while preventing
     duplicate state inventories and forecast service calls.
     """
     global _ha_cache
@@ -778,18 +778,11 @@ def _seed_weather_cache() -> tuple[float, str, str, dict[str, Any]] | None:
 
 
 def _refresh_weather_cache() -> None:
-    global _ha_cache, _weather_refreshing
+    global _weather_refreshing
     try:
-        home_assistant = _load_home_assistant_display_data()
-        if home_assistant.get("available"):
-            now = time.monotonic()
-            with _ha_cache_lock:
-                _ha_cache = (now, home_assistant)
-            _store_weather_cache(
-                _weather_context_from_home_assistant(home_assistant),
-                "home_assistant",
-                monotonic_at=now,
-            )
+        # Status, TV and weather refreshes share one Core request and timestamp.
+        _home_assistant_display_data()
+        _seed_weather_cache()
     except Exception:
         # The caller already has a complete last-known response.  The next
         # request may retry; a background transport failure must not replace

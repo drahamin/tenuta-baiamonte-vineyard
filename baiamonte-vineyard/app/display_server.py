@@ -3,6 +3,7 @@
 import json
 import hashlib
 import logging
+import os
 import re
 import threading
 import time
@@ -84,10 +85,6 @@ def _saved_camera_metadata_path(entity_id: str) -> Path:
     return _saved_camera_path(entity_id).with_suffix(".json")
 
 
-def _saved_camera_capture_time(entity_id: str, content: bytes | None = None) -> str | None:
-    return saved_snapshot_evidence(_saved_camera_path(entity_id), content=content)["captured_at"]
-
-
 def _camera_headers(entity_id: str, mode: str, *, max_age: int = 60, captured_at: str | None = None) -> dict[str, str]:
     """Describe the retained image without mistaking cache writes for capture time."""
     headers = {"Cache-Control": f"private, max-age={max_age}", "X-Baiamonte-Camera": mode}
@@ -144,15 +141,36 @@ def _observed_preview(entity_id: str, content: bytes) -> bool:
     return bool(observation and observation[1] == hashlib.sha256(content).hexdigest())
 
 
+def _file_revision(stat: os.stat_result) -> tuple[int, int, int, int]:
+    return stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
+@lru_cache(maxsize=12)
+def _read_saved_camera_revision(
+    path: Path,
+    image_revision: tuple[int, int, int, int],
+    metadata_revision: tuple[int, int, int, int] | None,
+) -> tuple[bytes, str, str | None]:
+    """Reuse verified pixels until the scheduler replaces the image or metadata."""
+    content = path.read_bytes()
+    media_type = "image/png" if content.startswith(b"\x89PNG\r\n\x1a\n") else "image/jpeg"
+    return content, media_type, saved_snapshot_evidence(path, content=content)["captured_at"]
+
+
 def _saved_camera(entity_id: str) -> tuple[bytes, str, int, str | None] | None:
     path = _saved_camera_path(entity_id)
     try:
-        content = path.read_bytes()
+        image_stat = path.stat()
+        try:
+            metadata_revision = _file_revision(_saved_camera_metadata_path(entity_id).stat())
+        except FileNotFoundError:
+            metadata_revision = None
+        content, media_type, captured_at = _read_saved_camera_revision(
+            path, _file_revision(image_stat), metadata_revision,
+        )
         if not content:
             return None
-        media_type = "image/png" if content.startswith(b"\x89PNG\r\n\x1a\n") else "image/jpeg"
-        captured_at = _saved_camera_capture_time(entity_id, content)
-        age_seconds = max(0, int(time.time() - path.stat().st_mtime))
+        age_seconds = max(0, int(time.time() - image_stat.st_mtime))
         # Rewriting an old image must not renew its scheduler-cache lifetime.
         age_seconds = max(age_seconds, snapshot_evidence(captured_at)["age_seconds"] or 0)
         return content, media_type, age_seconds, captured_at
