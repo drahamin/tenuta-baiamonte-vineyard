@@ -1,4 +1,8 @@
+import json
 from pathlib import Path
+from unittest.mock import patch
+
+from app import main
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -94,3 +98,38 @@ def test_atlas_uses_distinct_evidence_layers_and_preserves_register_alias():
     assert "'Baiamonte property boundaries':landLayer,'Operational blocks':blockLayer" in source
     assert "checkbox.disabled=layerAvailability[name]===false" in source
     assert "event.key==='Escape'" in source
+
+
+def test_imagery_review_is_a_separate_authenticated_overlay(tmp_path):
+    official = {
+        "official_current_area_m2": 9144,
+        "parcel_vineyard_area_m2": {"83/76": 1685, "83/77": 93, "83/93": 7366},
+        "planting_footprints": {"registered": [], "pending": []},
+    }
+    fixture = tmp_path / "private-overlay.json"
+    polygon = {"type": "Polygon", "coordinates": [[[1, 2], [2, 2], [2, 3], [1, 2]]]}
+    features = [
+        {"type": "Feature", "id": f"sample-{i}", "geometry": polygon,
+         "properties": {"classification": "older_visible_rows" if i < 6 else "pending_registration"}}
+        for i in range(7)
+    ]
+    fixture.write_text(json.dumps({"revision": "2026-01-01", "imagery": [], "features": features}), encoding="utf-8")
+    with patch.object(main, "ATLAS_IMAGERY_REVIEW_PATH", fixture), patch.object(main, "fetch_all", return_value=[]), patch.object(main, "fetch_one", return_value={}), patch.object(
+        main, "atlas_official_sources", return_value={}
+    ), patch.object(main, "authoritative_estate_facts", return_value={"vineyard": official}):
+        atlas = main.vineyard_atlas()
+
+    assert atlas["vineyard_area"] == official
+    assert atlas["official_facts"]["vineyard"] == official
+    review = atlas["imagery_review"]
+    assert review["features"] == features
+    with patch.object(main, "ATLAS_IMAGERY_REVIEW_PATH", tmp_path / "absent.json"):
+        assert main.load_atlas_imagery_review() == {}
+
+    route = next(route for route in main.app.routes if getattr(route, "path", None) == "/api/v1/vineyard/atlas")
+    assert route.methods == {"GET"} and route.dependencies[0].dependency is main.authorize
+    assert not (ROOT / "app" / "static" / "atlas_imagery_review.json").exists()
+    assert not (ROOT / "app" / "data" / "atlas_imagery_review.json").exists()
+    source = (ROOT / "app" / "static" / "app.js").read_text()
+    assert "'Imagery Review':imageryReviewLayer" in source
+    assert "map.createPane('imageryReviewPane')" in source

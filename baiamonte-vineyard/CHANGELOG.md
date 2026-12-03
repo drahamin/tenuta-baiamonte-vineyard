@@ -1,3 +1,7 @@
+## 1.11.185
+
+- Add a separate Atlas Imagery Review layer backed by an optional private snapshot. Leave official footprints and acreage unchanged.
+
 ## 1.11.184
 
 - Keep Atlas lines visible over the base map, give property boundaries and vine footprints separate visible controls, and add an expanded map view.
