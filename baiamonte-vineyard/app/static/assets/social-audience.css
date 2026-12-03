@@ -5,3 +5,36 @@
 
 .social-audit-overview{margin:14px 0}.social-audit-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:13px 0}.social-audit-metrics article{display:grid;align-content:start;min-width:0;padding:13px;border:1px solid var(--line);border-radius:12px;background:var(--cream)}.social-audit-metrics span{font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}.social-audit-metrics strong{margin:5px 0 2px;font-family:var(--display);font-size:25px}.social-audit-metrics small{line-height:1.35;color:var(--muted)}.social-audit-metrics .gain strong,.social-audit-trends .gain{color:var(--green)}.social-audit-metrics .loss strong,.social-audit-trends .loss{color:var(--red)}.social-audit-metrics .attention{border-color:color-mix(in srgb,var(--gold) 55%,var(--line))}.social-audit-lower{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(240px,.65fr);gap:10px}.social-audit-trends,.social-audit-health{padding:12px;border:1px solid var(--line);border-radius:12px}.social-audit-trends h4,.social-audit-health h4{margin:0 0 8px}.social-audit-trends>div,.social-audit-health>div{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:7px 0;border-top:1px solid var(--line)}.social-audit-trends>div:first-of-type,.social-audit-health>div:first-of-type{border-top:0}.social-audit-trends span{display:grid}.social-audit-trends small,.social-audit-health span{color:var(--muted)}.social-audit-health>div{grid-template-columns:minmax(0,1fr) auto}.social-audit-health .good{color:var(--green)}.social-audit-health .attention{color:var(--gold)}.social-followers-archive{margin-top:14px}.social-followers-archive>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;list-style:none}.social-followers-archive>summary::-webkit-details-marker{display:none}.social-followers-archive>summary span{display:grid;gap:3px}.social-followers-archive>summary small{color:var(--muted);font-weight:500}.social-followers-archive>summary i{font-style:normal;transition:transform .2s}.social-followers-archive[open]>summary i{transform:rotate(180deg)}.social-followers-archive-body{padding-top:12px}.social-followers-archive-body>.social-audience-panel,.social-followers-archive-body>.social-relationship-panel{padding-top:12px;border-top:1px solid var(--line)}
 @media(max-width:900px){.social-audit-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.social-audit-lower{grid-template-columns:1fr}}@media(max-width:520px){.social-audit-metrics{grid-template-columns:1fr 1fr}.social-audit-metrics article{padding:10px}.social-audit-metrics strong{font-size:21px}.social-audit-trends>div{grid-template-columns:minmax(0,1fr) auto}.social-audit-trends>div>small{grid-column:2}.social-followers-archive>summary small{font-size:10px}}
+
+.social-post.social-post-text {
+  grid-template-columns: minmax(0, 1fr);
+}
+.social-post-engagement {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 0.85em;
+}
+.social-post-engagement strong {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.facebook-insights {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.facebook-insights h4,
+.facebook-insights .safety-note {
+  margin: 0;
+}
+.facebook-insights .safety-note {
+  margin-top: 5px;
+}
+.facebook-insights .social-audit-metrics {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
+  margin: 8px 0 0;
+}

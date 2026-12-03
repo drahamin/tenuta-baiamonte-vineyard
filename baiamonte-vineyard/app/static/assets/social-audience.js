@@ -1,6 +1,25 @@
 function socialCaptionKey(row){return String(row.message||row.caption||'').normalize('NFKD').replace(/[^a-z0-9]+/gi,'').toLowerCase().slice(0,120)}
 function socialInstagramImage(row){const id=String(row.id||'').trim();return id?`api/v1/social/media/instagram/${encodeURIComponent(id)}`:''}
-function socialPost(row,network,fallbackImage=''){const cached=row.full_picture||row.media_url||row.thumbnail_url,stable=network==='Instagram'?socialInstagramImage(row):fallbackImage,image=stable||cached,caption=row.message||row.caption||'Media post',when=row.created_time||row.timestamp;return`<a class="social-post" href="${esc(row.permalink_url||row.permalink||'#')}" target="_blank" rel="noopener">${image?`<img src="${esc(image)}" alt="${esc(network)} post" loading="lazy" onerror="this.onerror=null;this.src='assets/baiamonte-logo.png'">`:''}<span><b>${esc(String(caption).slice(0,180))}</b><small>${when?new Date(when).toLocaleDateString():''}</small></span></a>`}
+function socialPost(row, network, fallbackImage = '') {
+  const facebook = network === 'Facebook';
+  const cachedImage = row.full_picture || row.media_url || row.thumbnail_url;
+  const image = (facebook ? fallbackImage : socialInstagramImage(row)) || cachedImage;
+  const caption = row.message || row.caption || 'Media post', when = row.created_time || row.timestamp;
+  const counts = facebook
+    ? [['Reactions', row.reactions?.summary?.total_count], ['Comments', row.comments?.summary?.total_count]]
+    : [['Likes', row.like_count], ['Comments', row.comments_count]];
+  const engagement = counts.map(([label, count]) => {
+    const value = Number.isFinite(count) ? fmt(count) : '—';
+    const title = Number.isFinite(count) ? '' : ' title="Count unavailable"';
+    return `<span${title}>${label} <strong>${esc(value)}</strong></span>`;
+  }).join('');
+  return `<a class="social-post${image ? '' : ' social-post-text'}" href="${esc(row.permalink_url || row.permalink || '#')}" target="_blank" rel="noopener">
+    ${image ? `<img src="${esc(image)}" alt="${esc(network)} post" loading="lazy" onerror="this.onerror=null;this.src='assets/baiamonte-logo.png'">` : ''}
+    <span><b>${esc(String(caption).slice(0,180))}</b><small>${when ? new Date(when).toLocaleDateString() : ''}</small>
+      <span class="social-post-engagement">${engagement}</span>
+    </span>
+  </a>`;
+}
 
 function socialPeople(rows, emptyText, describe=()=> 'Review public profile ↗') {
   return rows.length
@@ -30,6 +49,25 @@ function socialSigned(value, suffix = '') {
 
 function socialAuditMetric(label, value, note, tone = '') {
   return `<article class="${tone}"><span>${esc(label)}</span><strong>${esc(String(value))}</strong><small>${esc(note)}</small></article>`;
+}
+
+function renderFacebookInsights(facebook) {
+  const insight = facebook.insights || {};
+  const labels = {
+    page_media_view: 'Content views',
+    page_total_media_view_unique: 'Unique content viewers',
+    page_post_engagements: 'Post engagements',
+    page_views_total: 'Page visits'
+  };
+  const metrics = Object.entries(insight.metrics || {})
+    .filter(([key, value]) => Object.hasOwn(labels, key) && Number.isFinite(value));
+  const likes = facebook.account?.fan_count;
+  const minimum = Number.isFinite(likes) && likes < 100
+    ? ` Meta lists a 100-like minimum for Page Insights. This Page has ${fmt(likes)}.`
+    : '';
+  $('facebookInsights').innerHTML = metrics.length
+    ? `<div class="social-audit-metrics">${metrics.map(([key, value]) => socialAuditMetric(labels[key], fmt(value), `Last ${insight.period_days || 28} days · Meta`)).join('')}</div>`
+    : `<p class="safety-note">Meta has returned no Page Insights.${esc(minimum)}</p>`;
 }
 
 function renderSocialAudit(data) {
@@ -66,16 +104,17 @@ function renderSocialAudit(data) {
   ].join('');
   const fbInsights = data.facebook?.insights || {}, igInsights = data.instagram?.insights || {};
   const trends = audience.trends || [], trendNode = $('socialAuditTrends');
-  const insightRows = [['Instagram', igInsights], ['Facebook', fbInsights]].flatMap(([platform, insight]) => Object.entries(insight.metrics || {}).map(([metric, value]) => ({platform, metric, value})));
+  renderFacebookInsights(data.facebook || {});
+  const insightRows = Object.entries(igInsights.metrics || {}).map(([metric, value]) => ({platform: 'Instagram', metric, value}));
   trendNode.classList.toggle('empty', !trends.length && !insightRows.length);
   trendNode.innerHTML = (trends.length || insightRows.length)
-    ? `${trends.length ? `<h4>90-day account movement</h4>${trends.map(row => `<div><span><b>${esc(row.platform)}</b><small>${fmt(row.samples_90d || 0)} measurements</small></span><strong class="${Number(row.change_90d || 0) < 0 ? 'loss' : 'gain'}">${socialSigned(row.change_90d || 0)}</strong><small>${row.growth_percent_90d == null ? 'baseline building' : socialSigned(row.growth_percent_90d, '%')}</small></div>`).join('')}` : ''}${insightRows.length ? `<h4 class="social-insights-heading">Supported Meta insights · 30d</h4>${insightRows.map(row => `<div><span><b>${esc(row.metric.split('_').join(' '))}</b><small>${esc(row.platform)}</small></span><strong>${fmt(row.value)}</strong><small>automatic</small></div>`).join('')}` : ''}`
+    ? `${trends.length ? `<h4>90-day account movement</h4>${trends.map(row => `<div><span><b>${esc(row.platform)}</b><small>${fmt(row.samples_90d || 0)} measurements</small></span><strong class="${Number(row.change_90d || 0) < 0 ? 'loss' : 'gain'}">${socialSigned(row.change_90d || 0)}</strong><small>${row.growth_percent_90d == null ? 'baseline building' : socialSigned(row.growth_percent_90d, '%')}</small></div>`).join('')}` : ''}${insightRows.length ? `<h4 class="social-insights-heading">Instagram insights · 30d</h4>${insightRows.map(row => `<div><span><b>${esc(row.metric.split('_').join(' '))}</b><small>${esc(row.platform)}</small></span><strong>${fmt(row.value)}</strong><small>automatic</small></div>`).join('')}` : ''}`
     : 'Growth history will appear after snapshots accumulate.';
   const fresh = cache.last_checked_at ? timeLabel(cache.last_checked_at) : 'not checked';
   const latestImportLabel = imports[0]?.imported_at ? timeLabel(imports[0].imported_at) : 'not imported';
   const health = $('socialAuditHealth');
   health.classList.remove('empty');
-  health.innerHTML = `<h4>Audit source health</h4><div><span>Meta aggregate refresh</span><b class="${cache.stale ? 'attention' : 'good'}">${esc(cache.stale ? `stale · ${fresh}` : fresh)}</b></div>${cache.refresh_error?`<div><span>Live refresh error</span><b class="attention">${esc(cache.refresh_error)}</b></div>`:''}<div><span>Named relationship export</span><b>${esc(latestImportLabel)}</b></div><div><span>Export cadence</span><b class="${relationship.export_due ? 'attention' : 'good'}">${relationship.export_due ? 'due now' : 'current'}</b></div><div><span>Facebook insights</span><b class="${fbInsights.available ? 'good' : ''}">${fbInsights.available ? 'automatic' : 'optional / unavailable'}</b></div><div><span>Instagram insights</span><b class="${igInsights.available ? 'good' : ''}">${igInsights.available ? 'automatic' : 'optional / unavailable'}</b></div>`;
+  health.innerHTML = `<h4>Audit source health</h4><div><span>Meta aggregate refresh</span><b class="${cache.stale ? 'attention' : 'good'}">${esc(cache.stale ? `stale · ${fresh}` : fresh)}</b></div>${cache.refresh_error?`<div><span>Live refresh error</span><b class="attention">${esc(cache.refresh_error)}</b></div>`:''}<div><span>Named relationship export</span><b>${esc(latestImportLabel)}</b></div><div><span>Export cadence</span><b class="${relationship.export_due ? 'attention' : 'good'}">${relationship.export_due ? 'due now' : 'current'}</b></div><div><span>Facebook insights</span><b class="${fbInsights.available ? 'good' : ''}">${fbInsights.available ? 'automatic' : 'No data from Meta'}</b></div><div><span>Instagram insights</span><b class="${igInsights.available ? 'good' : ''}">${igInsights.available ? 'automatic' : 'optional / unavailable'}</b></div>`;
   const status = [];
   if (cache.stale && cache.refresh_error) status.push('Meta refresh incomplete');
   if (relationship.export_due) status.push('official export due');
