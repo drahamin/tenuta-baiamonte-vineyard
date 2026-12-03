@@ -139,3 +139,23 @@ def test_working_boundaries_are_separate_authenticated_layers(tmp_path):
     assert "'Pending registration · working boundaries':workingPendingLayer" in source
     assert "map.createPane('workingVinesPane')" in source
     assert "Imagery Review" not in source
+
+
+def test_atlas_exposes_one_record_per_mapped_block_and_preserves_unknown_counts():
+    polygon = [[[1, 2], [2, 2], [2, 3], [1, 2]]]
+    geometry = {"type": "MultiPolygon", "coordinates": [polygon, polygon]}
+    blocks = [
+        {"id": "a", "code": "A", "varieties": "Grenache", "vine_count": 50, "geometry_geojson": geometry},
+        {"id": "b", "code": "B", "varieties": None, "vine_count": None, "geometry_geojson": None},
+    ]
+    def fetch(sql, _params):
+        if "FROM vineyard_blocks b" in sql:
+            assert "b.vine_count" in sql and "b.planted_year" in sql
+            assert "GROUP_CONCAT(DISTINCT v.name" in sql and "WHERE bv.block_id=b.id" in sql
+            return blocks
+        return []
+
+    with patch.object(main, "fetch_all", side_effect=fetch), patch.object(main, "fetch_one", return_value={}), patch.object(
+        main, "atlas_official_sources", return_value={}
+    ), patch.object(main, "authoritative_estate_facts", return_value={"vineyard": {}}):
+        assert main.vineyard_atlas()["blocks"] == blocks

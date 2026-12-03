@@ -1,3 +1,7 @@
+## 1.11.188
+
+- Give Atlas operational blocks a distinct purple layer, recorded variety and vine count, and one clickable map key entry per block.
+
 ## 1.11.187
 
 - Show owner-approved working vine boundaries as separate older-vine and pending-registration layers. Preserve official register geometry and acreage.
