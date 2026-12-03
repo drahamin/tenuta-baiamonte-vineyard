@@ -13,7 +13,7 @@ def test_atlas_uses_official_cadastral_reference_at_close_zoom():
     assert "version:'1.1.1'" in source
     assert "minZoom:17" in source
     assert "Official cadastral reference" in source
-    assert "Verified parcels & blocks" in source
+    assert "Baiamonte property boundaries" in source
     assert "let cadastral=null,cadastralFailed=false" in source
     assert "Optional cadastral reference could not initialize" in source
     assert "if(cadastral)overlays['Official cadastral reference']=cadastral" in source
@@ -42,17 +42,18 @@ def test_atlas_mobile_map_keeps_saved_land_visible_and_controls_compact():
     source = (ROOT / "app" / "static" / "app.js").read_text()
     performance = (ROOT / "app" / "static" / "assets" / "performance.js").read_text()
     styles = (ROOT / "app" / "static" / "app.css").read_text()
+    atlas_styles = (ROOT / "app" / "static" / "control-center.css").read_text()
 
     assert "function geometryCenter" in performance
     assert "geometryCenter(row.geometry_geojson)" in source
     assert "${boundaryParcels.length}/${parcels.length} official land" in source
     assert "${registeredParcels.length} with registered vineyard area" in source
-    assert "collapsed:compactMap" in source
+    assert "<legend>Map layers</legend>" in source
     assert "if(!savedView||compactMap)fitLand()" in source
     assert "attributionControl:false" in source
     assert "prefix:false" in source
     assert ".estate-parcel-map .leaflet-control-attribution" in styles
-    assert "grid-template-columns:repeat(4,minmax(0,1fr))" in styles
+    assert ".estate-map-panel.atlas-map-expanded" in atlas_styles
 
 
 def test_legacy_svg_styles_do_not_override_leaflet_parcel_positioning():
@@ -62,6 +63,7 @@ def test_legacy_svg_styles_do_not_override_leaflet_parcel_positioning():
     assert "permanent:true" in source
     assert "Land boundary (outline)" in source
     assert ".estate-parcel-map>svg{" in styles
+    assert ".estate-parcel-map .leaflet-pane>svg,.estate-parcel-map .leaflet-pane>canvas{max-width:none;max-height:none}" in styles
     assert ".estate-parcel-map svg{" not in styles
     assert ".estate-parcel-map polygon" not in styles
 
@@ -89,3 +91,6 @@ def test_atlas_uses_distinct_evidence_layers_and_preserves_register_alias():
     assert "Grenache (Alicante in the register)" in source
     assert "Land boundary · not a vineyard footprint" in source
     assert "vineyardArea:atlas.vineyard_area" in performance
+    assert "'Baiamonte property boundaries':landLayer,'Operational blocks':blockLayer" in source
+    assert "checkbox.disabled=layerAvailability[name]===false" in source
+    assert "event.key==='Escape'" in source

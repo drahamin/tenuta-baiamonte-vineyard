@@ -254,7 +254,7 @@ function renderEstateMap(){
     cadastral.on('tileerror',()=>{
       if(cadastralFailed)return;
       cadastralFailed=true;
-      status.textContent=`Official cadastral layer unavailable · ${savedGeometryStatus()}`;
+      status.textContent=`Some official cadastral tiles failed · ${savedGeometryStatus()}`;
     });
   }catch(error){
     cadastralFailed=true;
@@ -263,11 +263,11 @@ function renderEstateMap(){
   }
 
   const landLayer=window.L.featureGroup().addTo(map);
-  const referenceParcelStyle={color:'#ffd54a',weight:3,opacity:1,fillOpacity:0,dashArray:'9 6',className:'verified-parcel-path reference'};
+  const referenceParcelStyle={color:'#ffd54a',weight:4,opacity:1,fillOpacity:0,dashArray:'12 5',className:'verified-parcel-path reference'};
   const blockStyle={color:'#9de0b1',weight:3,opacity:1,dashArray:'7 5',fillColor:'#4f7d5b',fillOpacity:.12,className:'verified-block-path'};
   const attachParcel=(layer,row,index)=>{
     const reference=`${row.cadastral_sheet||'—'}/${row.parcel_number||index+1}`,name=`Parcel ${reference}`;
-    layer.bindTooltip(esc(name),{permanent:true,direction:'center',className:`atlas-parcel-label${registered(row)?' official':''}`});
+    layer.bindTooltip(esc(name),{permanent:true,direction:'center',className:'atlas-parcel-label'});
     layer.bindPopup(`<b>${esc(name)}</b><br>Land boundary · not a vineyard footprint<br>${registered(row)?`Registered area: ${esc(Number(row.official_vineyard_area_m2).toLocaleString())} m²<br>`:''}<button class="leaflet-parcel-open" type="button">View parcel details</button>`);
     layer.on('popupopen',event=>event.popup.getElement()?.querySelector('.leaflet-parcel-open')?.addEventListener('click',()=>openParcel(index),{once:true}));
     layer.addTo(landLayer);
@@ -280,11 +280,12 @@ function renderEstateMap(){
       attachParcel(window.L.circleMarker([lat,lon],{...parcelStyle,pane:'verifiedLandPane',renderer:verifiedRenderer,radius:8,fillOpacity:.65}),row,index);
     }
   });
+  const blockLayer=window.L.featureGroup();
   blocks.forEach(row=>{
     const geometry=geoObject(row.geometry_geojson);
     if(!geometry)return;
     window.L.geoJSON(geometry,{pane:'verifiedLandPane',renderer:verifiedRenderer,style:blockStyle,pointToLayer:(_feature,latlng)=>window.L.circleMarker(latlng,{...blockStyle,pane:'verifiedLandPane',renderer:verifiedRenderer,radius:6})})
-      .bindTooltip(esc(row.code||row.name||'Vineyard block'),{direction:'top'}).addTo(landLayer);
+      .bindTooltip(esc(row.code||row.name||'Vineyard block'),{direction:'top'}).addTo(blockLayer);
   });
 
   map.createPane('vineFootprintPane').style.zIndex='521';
@@ -300,15 +301,14 @@ function renderEstateMap(){
     .bindTooltip('Tenuta Baiamonte',{permanent:true,direction:'top',className:'estate-map-label'});
   const redrawLayer=layer=>{layer?.redraw?.();layer?.eachLayer?.(redrawLayer)};
   const raiseLayer=layer=>{layer?.eachLayer?.(raiseLayer);layer?.bringToFront?.()};
-  const redrawVerifiedLand=()=>requestAnimationFrame(()=>landLayer.eachLayer(redrawLayer));
-  const raiseVerifiedLand=()=>landLayer.eachLayer(raiseLayer);
+  const redrawVerifiedLand=()=>requestAnimationFrame(()=>[landLayer,blockLayer].forEach(group=>group.eachLayer(redrawLayer)));
+  const raiseVerifiedLand=()=>[blockLayer,landLayer].forEach(group=>group.eachLayer(raiseLayer));
   const fitLand=()=>{map.invalidateSize({pan:false,animate:false});if(landLayer.getLayers().length&&landLayer.getBounds().isValid())map.fitBounds(landLayer.getBounds().pad(.18),{maxZoom:19,animate:false});else map.setView(estateCenter,18);raiseVerifiedLand();redrawVerifiedLand()};
-  const overlays={'Place labels':satelliteLabels,'Verified parcels & blocks':landLayer,'Baiamonte':estateMarker};
-  if(registeredFootprints.length)overlays['Registered vine footprints']=registeredLayer;
-  if(pendingFootprints.length)overlays['New vines · pending registration']=pendingLayer;
+  const overlays={'Baiamonte property boundaries':landLayer,'Operational blocks':blockLayer,'Registered vine footprints':registeredLayer,'New vines · pending registration':pendingLayer,'Place labels':satelliteLabels,'Baiamonte':estateMarker};
   if(cadastral)overlays['Official cadastral reference']=cadastral;
+  const layerAvailability={'Baiamonte property boundaries':mappedParcels.length>0,'Operational blocks':blockLayer.getLayers().length>0,'Registered vine footprints':registeredFootprints.length>0,'New vines · pending registration':pendingFootprints.length>0};
   Object.entries(overlays).forEach(([name,layer])=>{
-    if(name==='Verified parcels & blocks'||savedView?.overlays?.[name]!==false)layer.addTo(map);
+    if(layerAvailability[name]!==false&&savedView?.overlays?.[name]!==false)layer.addTo(map);
   });
   const ensureMappedLandIsVisible=()=>{
     map.invalidateSize({pan:false,animate:false});
@@ -326,19 +326,39 @@ function renderEstateMap(){
   map.on('zoomend overlayadd overlayremove',updateCadastralStatus);
   map.on('overlayadd',raiseVerifiedLand);
   map.on('move zoom viewreset resize',redrawVerifiedLand);
-  const layerControl=window.L.control.layers(baseLayers,overlays,{collapsed:compactMap,position:'topright'}).addTo(map);
-  layerControl.getContainer()?.setAttribute('aria-label','Map layers');
   updateCadastralStatus();
 
-  const toolbar=document.createElement('div');
-  toolbar.className='estate-map-toolbar';
-  toolbar.innerHTML='<button type="button" data-estate-tool="fit">Fit land</button><button type="button" data-estate-tool="home">Baiamonte</button><button type="button" data-estate-tool="fullscreen">Full screen</button><a target="_blank" rel="noopener">Open satellite ↗</a>';
-  toolbar.querySelector('a').href=`https://www.google.com/maps/@?api=1&map_action=map&center=${encodeURIComponent(estateCenter.join(','))}&zoom=19&basemap=satellite`;
-  toolbar.querySelector('[data-estate-tool="fit"]').onclick=fitLand;
-  toolbar.querySelector('[data-estate-tool="home"]').onclick=()=>map.setView(estateCenter,19);
+  const controls=$('estateMapControls');
+  controls.innerHTML='<div class="atlas-map-actions"><button type="button" data-estate-tool="fit">Fit property</button><button type="button" data-estate-tool="home">Baiamonte</button><button type="button" data-estate-tool="fullscreen" aria-pressed="false">Expand map</button><a target="_blank" rel="noopener">Open satellite ↗</a><label>Base map <select aria-label="Base map"></select></label></div><fieldset><legend>Map layers</legend></fieldset>';
+  controls.querySelector('a').href=`https://www.google.com/maps/@?api=1&map_action=map&center=${encodeURIComponent(estateCenter.join(','))}&zoom=19&basemap=satellite`;
+  controls.querySelector('[data-estate-tool="fit"]').onclick=fitLand;
+  controls.querySelector('[data-estate-tool="home"]').onclick=()=>map.setView(estateCenter,19);
+  const baseSelect=controls.querySelector('select');
+  Object.entries(baseLayers).forEach(([name,layer])=>baseSelect.add(new Option(name,name,map.hasLayer(layer),map.hasLayer(layer))));
+  baseSelect.onchange=()=>{
+    Object.values(baseLayers).forEach(layer=>{if(map.hasLayer(layer))map.removeLayer(layer)});
+    baseLayers[baseSelect.value].addTo(map);
+    estateMapPreferenceWriter();
+  };
+  const choices=controls.querySelector('fieldset');
+  Object.entries(overlays).forEach(([name,layer])=>{
+    const label=document.createElement('label'),checkbox=document.createElement('input');
+    checkbox.type='checkbox';checkbox.checked=map.hasLayer(layer);checkbox.disabled=layerAvailability[name]===false;
+    checkbox.onchange=()=>{map[checkbox.checked?'addLayer':'removeLayer'](layer);raiseVerifiedLand();map.fire(checkbox.checked?'overlayadd':'overlayremove',{layer,name})};
+    label.append(checkbox,document.createTextNode(name+(checkbox.disabled?' · not mapped':'')));
+    choices.append(label);
+  });
   if(unmappedParcels.length){const tray=document.createElement('div');tray.className='estate-unmapped-tray';tray.innerHTML=`<b>${unmappedParcels.length} parcel${unmappedParcels.length===1?'':'s'} need map coordinates</b>${unmappedParcels.map(row=>`<button type="button" data-unmapped-parcel="${parcels.indexOf(row)}">${esc(`Sheet ${row.cadastral_sheet||'—'} · ${row.parcel_number||'—'}`)}</button>`).join('')}`;node.append(tray);tray.querySelectorAll('[data-unmapped-parcel]').forEach(button=>button.onclick=()=>openParcel(Number(button.dataset.unmappedParcel)))}
-  toolbar.querySelector('[data-estate-tool="fullscreen"]').onclick=()=>{node.classList.toggle('estate-map-fullscreen');setTimeout(()=>map.invalidateSize(),80)};
-  node.append(toolbar);
+  const expand=controls.querySelector('[data-estate-tool="fullscreen"]'),panel=node.closest('.estate-map-panel');
+  expand.onclick=()=>{
+    const enabled=panel.classList.toggle('atlas-map-expanded');
+    expand.setAttribute('aria-pressed',String(enabled));
+    expand.textContent=enabled?'Exit expanded map':'Expand map';
+    requestAnimationFrame(()=>{map.invalidateSize({pan:false});redrawVerifiedLand()});
+  };
+  expand.setAttribute('aria-pressed',String(panel.classList.contains('atlas-map-expanded')));
+  if(panel.classList.contains('atlas-map-expanded'))expand.textContent='Exit expanded map';
+  panel.onkeydown=event=>{if(event.key==='Escape'&&panel.classList.contains('atlas-map-expanded')){expand.click();expand.focus()}};
   const legend=document.createElement('div');
   legend.className='estate-map-legend';
   legend.innerHTML=`<span><i class="reference"></i><b>Land boundary (outline)</b></span><span><i class="official"></i>Registered vines${registeredFootprints.length?'':' · footprint not mapped'}</span><span><i class="pending" style="border:2px dashed #7ddff3;background:rgba(125,223,243,.32)"></i>New vines · pending registration${pendingFootprints.length?'':' · footprint not mapped'}</span>`;
