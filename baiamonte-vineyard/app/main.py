@@ -2185,18 +2185,18 @@ def prediction_sources_status() -> dict[str, Any]:
     })
 
 
-ATLAS_IMAGERY_REVIEW_PATH = Path("/homeassistant/baiamonte_private/atlas_imagery_review.json")
+ATLAS_WORKING_VINES_PATH = Path("/homeassistant/baiamonte_private/atlas_working_vines.json")
 
 
-def load_atlas_imagery_review() -> dict[str, Any]:
-    """Read the separate review snapshot; it is not part of the vineyard register."""
+def load_atlas_working_vines() -> dict[str, Any]:
+    """Read owner-approved working geometry, separate from the vineyard register."""
     try:
-        snapshot = json.loads(ATLAS_IMAGERY_REVIEW_PATH.read_text(encoding="utf-8"))
-        return snapshot if isinstance(snapshot, dict) else {}
+        snapshot = json.loads(ATLAS_WORKING_VINES_PATH.read_text(encoding="utf-8"))
+        return snapshot if isinstance(snapshot, dict) and snapshot.get("purpose") == "working_vine_boundaries" else {}
     except FileNotFoundError:
         return {}  # The optional private snapshot is not part of the public release.
     except (OSError, ValueError):
-        logger.warning("Atlas imagery review snapshot unavailable", exc_info=True)
+        logger.warning("Atlas working vine map unavailable", exc_info=True)
         return {}
 
 
@@ -2229,7 +2229,7 @@ def vineyard_atlas() -> dict[str, Any]:
         "buildings": buildings,
         "vineyard_area": vineyard_facts,
         "official_facts": facts,
-        "imagery_review": load_atlas_imagery_review(),
+        "working_vine_map": load_atlas_working_vines(),
         "blocks": fetch_all(
             "SELECT id,code,name,area_ha,geometry_geojson FROM vineyard_blocks WHERE estate_id=%s AND active=1 ORDER BY code",
             (estate_id(),),

@@ -297,20 +297,20 @@ function renderEstateMap(){
   };
   const registeredLayer=footprintLayer(registeredFootprints,'Registered vines',{color:'#ffe66b',weight:3,fillColor:'#ffe66b',fillOpacity:.48});
   const pendingLayer=footprintLayer(pendingFootprints,'New vines · pending registration',{color:'#7ddff3',weight:3,dashArray:'7 5',fillColor:'#7ddff3',fillOpacity:.32});
-  map.createPane('imageryReviewPane').style.zIndex='519';
-  const review=atlas.imagery_review||{}, imageryReviewLayer=window.L.featureGroup();
-  const reviewSources=(review.imagery||[]).filter(row=>/^https:\/\//.test(row.url)).map(row=>`<a href="${esc(row.url)}" target="_blank" rel="noopener">${esc(row.label)}</a>`).join('<br>');
-  (review.features||[]).forEach(feature=>{
+  map.createPane('workingVinesPane').style.zIndex='519';
+  const working=atlas.working_vine_map||{}, workingOlderLayer=window.L.featureGroup(), workingPendingLayer=window.L.featureGroup();
+  const workingSources=(working.imagery||[]).filter(row=>/^https:\/\//.test(row.url)).map(row=>`<a href="${esc(row.url)}" target="_blank" rel="noopener">${esc(row.label)}</a>`).join('<br>');
+  (working.features||[]).forEach(feature=>{
     const category=feature.properties?.classification;
     if(feature.geometry?.type!=='Polygon'||!['older_visible_rows','pending_registration'].includes(category))return;
     const pending=category==='pending_registration';
     const name=pending?feature.properties.label:`Older rows ${feature.properties.label}`;
     const style=pending?{color:'#ffad6d',weight:3,fillOpacity:.38,dashArray:'9 5'}:{color:'#a6e6b4',weight:2,fillOpacity:.26};
-    const note=pending?'Owner confirmed the terrace location. Its traced edges are approximate.':'Approximate rows visible in both imagery captures. Not a named operational block.';
-    window.L.geoJSON(feature,{pane:'imageryReviewPane',style:{...style,className:pending?'atlas-review-pending':'atlas-review-older'}})
+    const note='Owner-approved working boundary. Approximate; not part of the official register.';
+    window.L.geoJSON(feature,{pane:'workingVinesPane',style:{...style,className:pending?'atlas-working-pending':'atlas-working-older'}})
       .bindTooltip(esc(name),{direction:'top'})
-      .bindPopup(`<b>${esc(name)}</b><br>${note}<br>Imagery Review only. Official footprints and acreage are unchanged.${reviewSources?`<br>${reviewSources}`:''}`)
-      .addTo(imageryReviewLayer);
+      .bindPopup(`<b>${esc(name)}</b><br>${note}${workingSources?`<br>${workingSources}`:''}`)
+      .addTo(pending?workingPendingLayer:workingOlderLayer);
   });
   const estateMarker=window.L.circleMarker(estateCenter,{radius:9,color:'#fff',weight:3,fillColor:'#d4af37',fillOpacity:1})
     .bindTooltip('Tenuta Baiamonte',{permanent:true,direction:'top',className:'estate-map-label'});
@@ -319,15 +319,16 @@ function renderEstateMap(){
   const redrawVerifiedLand=()=>requestAnimationFrame(()=>[landLayer,blockLayer].forEach(group=>group.eachLayer(redrawLayer)));
   const raiseVerifiedLand=()=>[blockLayer,landLayer].forEach(group=>group.eachLayer(raiseLayer));
   const fitLand=()=>{map.invalidateSize({pan:false,animate:false});if(landLayer.getLayers().length&&landLayer.getBounds().isValid())map.fitBounds(landLayer.getBounds().pad(.18),{maxZoom:19,animate:false});else map.setView(estateCenter,18);raiseVerifiedLand();redrawVerifiedLand()};
-  const overlays={'Baiamonte property boundaries':landLayer,'Operational blocks':blockLayer,'Registered vine footprints':registeredLayer,'New vines · pending registration':pendingLayer,'Imagery Review':imageryReviewLayer,'Place labels':satelliteLabels,'Baiamonte':estateMarker};
+  const overlays={'Baiamonte property boundaries':landLayer,'Operational blocks':blockLayer,'Older vines · working boundaries':workingOlderLayer,'Pending registration · working boundaries':workingPendingLayer,'Registered vine footprints':registeredLayer,'Place labels':satelliteLabels,'Baiamonte':estateMarker};
+  if(pendingFootprints.length)overlays['Documented pending footprints']=pendingLayer;
   if(cadastral)overlays['Official cadastral reference']=cadastral;
-  const layerAvailability={'Baiamonte property boundaries':mappedParcels.length>0,'Operational blocks':blockLayer.getLayers().length>0,'Registered vine footprints':registeredFootprints.length>0,'New vines · pending registration':pendingFootprints.length>0,'Imagery Review':imageryReviewLayer.getLayers().length>0};
+  const layerAvailability={'Baiamonte property boundaries':mappedParcels.length>0,'Operational blocks':blockLayer.getLayers().length>0,'Registered vine footprints':registeredFootprints.length>0,'Older vines · working boundaries':workingOlderLayer.getLayers().length>0,'Pending registration · working boundaries':workingPendingLayer.getLayers().length>0};
   Object.entries(overlays).forEach(([name,layer])=>{
     if(layerAvailability[name]!==false&&savedView?.overlays?.[name]!==false)layer.addTo(map);
   });
-  const updateReviewLegend=()=>{const note=$('atlasImageryReviewNote');if(note)note.hidden=!map.hasLayer(imageryReviewLayer)};
-  updateReviewLegend();
-  map.on('overlayadd overlayremove',updateReviewLegend);
+  const updateWorkingNote=()=>{const note=$('atlasWorkingVinesNote');if(note)note.hidden=!(map.hasLayer(workingOlderLayer)||map.hasLayer(workingPendingLayer))};
+  updateWorkingNote();
+  map.on('overlayadd overlayremove',updateWorkingNote);
   const ensureMappedLandIsVisible=()=>{
     map.invalidateSize({pan:false,animate:false});
     const bounds=landLayer.getBounds();
@@ -379,7 +380,7 @@ function renderEstateMap(){
   panel.onkeydown=event=>{if(event.key==='Escape'&&panel.classList.contains('atlas-map-expanded')){expand.click();expand.focus()}};
   const legend=document.createElement('div');
   legend.className='estate-map-legend';
-  legend.innerHTML=`<span><i class="reference"></i><b>Land boundary (outline)</b></span><span><i class="official"></i>Registered vines${registeredFootprints.length?'':' · footprint not mapped'}</span><span><i class="pending" style="border:2px dashed #7ddff3;background:rgba(125,223,243,.32)"></i>New vines · pending registration${pendingFootprints.length?'':' · footprint not mapped'}</span>`;
+  legend.innerHTML=`<span><i class="reference"></i><b>Land boundary (outline)</b></span><span><i class="official"></i>Official registered vines${registeredFootprints.length?'':' · footprint not mapped'}</span>${pendingFootprints.length?'<span><i class="pending" style="border:2px dashed #7ddff3;background:rgba(125,223,243,.32)"></i>Documented pending footprint</span>':''}`;
   node.append(legend);
   refreshEstateMapSize();
   if(!savedView||compactMap)fitLand();

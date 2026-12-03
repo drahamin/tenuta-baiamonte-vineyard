@@ -1,3 +1,7 @@
+## 1.11.187
+
+- Show owner-approved working vine boundaries as separate older-vine and pending-registration layers. Preserve official register geometry and acreage.
+
 ## 1.11.186
 
 - Prefer the INGV thermal camera on the TV Etna page after local sunset, with visible-light cameras during daylight.
