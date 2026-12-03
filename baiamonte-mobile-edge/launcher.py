@@ -68,7 +68,10 @@ def main(data_dir=Path("/data")):
                 time.sleep(0.1)
         else:
             return 1
-        connector = subprocess.Popen(["cloudflared", "tunnel", "--no-autoupdate", "run", "--token-file", str(token_path)])
+        connector = subprocess.Popen([
+            "cloudflared", "tunnel", "--no-autoupdate", "--protocol", "http2",
+            "run", "--token-file", str(token_path),
+        ])
         def stop(_signum, _frame):
             raise KeyboardInterrupt
         signal.signal(signal.SIGTERM, stop)
