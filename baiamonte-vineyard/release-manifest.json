@@ -1,8 +1,8 @@
 {
   "manifest_schema": 1,
-  "release_id": "baiamonte-facebook-post-permission-fallback-1.11.191",
-  "release_version": "1.11.191",
-  "reviewed_base_commit": "4bab11ffac8d6516a154a40443245f3aaa21a2b9",
+  "release_id": "baiamonte-social-audience-history-1.11.192",
+  "release_version": "1.11.192",
+  "reviewed_base_commit": "c56b44764834f0df914d7063ee35975b83b50534",
   "expected_entrypoint": [
     "python3",
     "/entrypoint.py"
@@ -36,7 +36,7 @@
     "app/domains/payroll.py": "c04fa42f4b0342f6cf19ca4db099467889e69a113ea07ec2a122f9ea03cd38e8",
     "app/domains/payroll_admin_routes.py": "80aa5540240caa5167cb5f24543a97a744a15211478a12dea657b7d75dcc76f3",
     "app/static/app.js": "a646fbbc799c81893b204c9a32b936fb5a460fec338defe4c9d1e23d9bb100a1",
-    "app/static/index.html": "1deb072a1233235f617640f9e023a3435c7536d8d2b81beffb7277edf13637f5",
+    "app/static/index.html": "7e3c06ad7e76cbb5e63868e0a2aaddad3920d060738d7a174d83017155d77236",
     "app/static/assets/cellar.js": "efe46bba2572555a9ec3ffb8cd464c38ce89ecbc1072b890123c8efc35c10163",
     "app/static/control-center.css": "286dc4688c3e6bf2565a83f37b24472611dd44b1865b4f7eecba3cb47e4d60a7",
     "app/static/assets/olives-planning.js": "42c1280fd31cc1eef020f11a2afedc530b665c371295a02f2e368c5cf2c7f829",
@@ -54,9 +54,9 @@
     "db/migrations/232_mobile_intake_source_drafts.sql": "1fac17fcfd633432de592062dc7cc998db85767175aaf965257b3f2385e8ec26",
     "db/migrations/233_mobile_intake_result_upgrade.sql": "dff48185a6e3534f8d6d9f58ddbe058783982fda0a85d6970cbdd7a074ec87e5",
     "db/migrations/234_direct_mobile_sessions.sql": "c6520b208fff4a7fe0c8067fd1287ae5ee53e7bb9b89b6ff424dbb4747657cd6",
-    "config.yaml": "04884ef3eb440bb252255bdee15463a83f4ed4cb64482ed6c9576a6ac1388d1d",
+    "config.yaml": "448967f08b184d663ae28716e38f5eb78b0dd180456e755e9f9c3eb04b9c955e",
     "Dockerfile": "96cdf45df8764d463a3586a9ae381bf1240e91a09429a4c51e9e54b3b11edac2",
-    "CHANGELOG.md": "33f181bb745fa5ff2acaff13fa4ee60ea7af194f514d8454730a5e81f8b30e86",
+    "CHANGELOG.md": "f28671345e5c2115945b6b10c37a986babcbf2650dad529c8385247409b47c29",
     "app/domains/enology_process.py": "393c647bde64716ad03394c3415ffa6e1f867aca9dff4b43d292b350d0e141b9",
     "app/domains/laffort_catalog.py": "e78ab698ae9be6c2b1150128b4a5cacf98618fdc9b4ba3dcc24cd81aabb252fc",
     "app/static/assets/enology-process.js": "ba0089c19c984d5e584ee118fc5601611eb2321bd0d5f3b423c126a2a7a959b7",
@@ -138,8 +138,8 @@
     "system_whatsapp/package-lock.json": "612a93e925e83d624def03edb387df739de3f9dfff81aa538d4e237460d912f2",
     "app/static/assets/tv-work-calendar.js": "974f452eb242a89c91559afd94c278d6a0a8435e0818697a3152060b52199673",
     "app/domains/eufy_roster.py": "5b3f0226d6affcdbe50b63985eea6a876ed9d8cae4c437e971ad5fb1333f7abc",
-    "app/social.py": "81c618593d1871d23d743a85292f7e7adacff7b4580f1a37faee94cca2afd1f1",
-    "app/static/assets/social-audience.js": "fcfa4849ab3774144d95a24b1512279081c2f00357773283fa68b2044983f019"
+    "app/social.py": "c74ffeed44e98c0f26dd559df8b4db7355aef8cac61fff00232f174877449213",
+    "app/static/assets/social-audience.js": "110390a1bcc2346ae608604ba68a9af0fbcc663c591c58e32db183ab88e5b13e"
   },
   "migration_dispositions": [
     {

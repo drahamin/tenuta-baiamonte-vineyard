@@ -2,9 +2,9 @@ function socialCaptionKey(row){return String(row.message||row.caption||'').norma
 function socialInstagramImage(row){const id=String(row.id||'').trim();return id?`api/v1/social/media/instagram/${encodeURIComponent(id)}`:''}
 function socialPost(row,network,fallbackImage=''){const cached=row.full_picture||row.media_url||row.thumbnail_url,stable=network==='Instagram'?socialInstagramImage(row):fallbackImage,image=stable||cached,caption=row.message||row.caption||'Media post',when=row.created_time||row.timestamp;return`<a class="social-post" href="${esc(row.permalink_url||row.permalink||'#')}" target="_blank" rel="noopener">${image?`<img src="${esc(image)}" alt="${esc(network)} post" loading="lazy" onerror="this.onerror=null;this.src='assets/baiamonte-logo.png'">`:''}<span><b>${esc(String(caption).slice(0,180))}</b><small>${when?new Date(when).toLocaleDateString():''}</small></span></a>`}
 
-function socialPeople(rows, emptyText) {
+function socialPeople(rows, emptyText, describe=()=> 'Review public profile ↗') {
   return rows.length
-    ? rows.map(row => `<a href="${esc(row.profile_url || `https://www.instagram.com/${encodeURIComponent(row.username)}/`)}" target="_blank" rel="noopener"><b>@${esc(row.username)}</b><span>Review public profile ↗</span></a>`).join('')
+    ? rows.map(row => `<a href="${esc(row.profile_url || `https://www.instagram.com/${encodeURIComponent(row.username)}/`)}" target="_blank" rel="noopener"><b>@${esc(row.username)}</b><span>${esc(describe(row))}</span></a>`).join('')
     : `<p>${esc(emptyText)}</p>`;
 }
 
@@ -37,6 +37,10 @@ function renderSocialAudit(data) {
   const summary = audience.summary || {}, coverage = audience.coverage || {}, stats = data.stats || {};
   const facebook = stats.facebook || {}, instagram = stats.instagram || {}, imports = relationship.imports || [];
   const currentInstagram = (audience.accounts || []).find(row => row.platform === 'instagram') || {};
+  const page = data.facebook?.account || {};
+  const facebookSnapshot = (audience.accounts || []).find(row => row.platform === 'facebook');
+  const pageFollowers = page.followers_count ?? facebookSnapshot?.followers_count;
+  const pageLikes = page.fan_count == null ? 'Page likes unavailable' : `${fmt(page.fan_count)} Page likes`;
   const cache = data.cache || {}, latestImport = imports[0] || {};
   const apiCapturedAt = currentInstagram.captured_at ? new Date(currentInstagram.captured_at).getTime() : 0;
   const importedAt = latestImport.imported_at ? new Date(latestImport.imported_at).getTime() : 0;
@@ -49,6 +53,7 @@ function renderSocialAudit(data) {
   const posts30 = Number(facebook.posts_30d || 0) + Number(instagram.posts_30d || 0);
   $('socialAuditMetrics').innerHTML = [
     socialAuditMetric('Instagram followers', fmt(currentFollowers), namedCoverage, Number(summary.net_change_30d || 0) < 0 ? 'loss' : 'gain'),
+    socialAuditMetric('Facebook Page followers', pageFollowers == null ? '—' : fmt(pageFollowers), pageLikes),
     socialAuditMetric('Following', fmt(currentFollowing), `${fmt(rel.following || 0)} named in latest valid export`),
     socialAuditMetric('Follow-back rate', rel.follow_back_rate == null ? '—' : `${fmt(rel.follow_back_rate)}%`, `${fmt(rel.not_following_back || 0)} do not follow back`, rel.follow_back_rate != null && Number(rel.follow_back_rate) < 50 ? 'attention' : ''),
     socialAuditMetric('Net audience · 30d', socialSigned(summary.net_change_30d || 0), `+${fmt(summary.net_follows_30d || 0)} gained · −${fmt(summary.net_unfollows_30d || 0)} lost`, Number(summary.net_change_30d || 0) < 0 ? 'loss' : 'gain'),
@@ -101,6 +106,18 @@ function renderSocialAudience(data) {
   $('socialRelationshipSummary').innerHTML = `${imports.length ? `<b>Latest valid import: ${fmt(imports[0].followers_count)} followers · ${fmt(imports[0].following_count)} following</b><span>${new Date(imports[0].imported_at).toLocaleString()} · ${esc(imports[0].source_filename || 'Meta export')}${imports.length > 1 ? ` · compared with ${new Date(imports[1].imported_at).toLocaleDateString()}` : ''}</span>` : '<b>No valid relationship export has been imported.</b>'}${quarantined.length ? `<span class="attention">Ignored incomplete export: ${fmt(quarantined[0].followers_count)} followers · ${esc(quarantined[0].validation_note || 'select All time when exporting from Meta')}</span>` : ''}`;
   $('socialRecentFollowers').innerHTML = socialPeople(relationships.recent_followers || [], 'Import two exports to identify new followers.');
   $('socialRecentUnfollowers').innerHTML = socialPeople(relationships.recent_unfollowers || [], 'Import two exports to identify changes.');
+  const history = relationships.all_time_unfollowers || [];
+  const start = relationships.unfollowers_history_started_at;
+  const historyPanel = $('socialAllTimeUnfollowersPanel');
+  historyPanel.hidden = Number(relationships.summary?.import_count || 0) < 2;
+  $('socialAllTimeUnfollowersCount').textContent = `(${fmt(history.length)})`;
+  $('socialUnfollowersCoverage').textContent = start
+    ? `Observed between saved exports since ${new Date(start).toLocaleDateString()}`
+    : 'Observed between saved exports';
+  $('socialAllTimeUnfollowers').innerHTML = socialPeople(history, 'No unfollowers found in the saved exports.', row => {
+    const date = new Date(row.last_detected_at).toLocaleDateString();
+    return `Absent in export ${date}${row.follows_now ? ' · follows again' : ''}`;
+  });
   $('socialNotFollowingBack').innerHTML = socialPeople(relationships.not_following_back || [], 'Everyone in the import follows you back.');
   $('socialNotFollowedBack').innerHTML = socialPeople(relationships.not_followed_back || [], 'You follow everyone in the import.');
 }

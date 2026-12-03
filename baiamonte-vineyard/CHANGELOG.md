@@ -1,3 +1,7 @@
+## 1.11.192
+
+- Show Instagram unfollowers across saved exports and expose Facebook Page followers and likes in Social.
+
 ## 1.11.191
 
 - Load Facebook posts with the existing Page permissions when Meta restricts reaction and comment counts.

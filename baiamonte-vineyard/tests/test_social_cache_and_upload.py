@@ -2,6 +2,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 import io
 import json
+import sqlite3
 import zipfile
 from types import SimpleNamespace
 import pytest
@@ -434,3 +435,43 @@ def test_social_relationship_due_state_starts_without_scraping(monkeypatch):
     assert result["export_due"] is True
     assert result["export_interval_days"] == 10
     assert result["next_export_due_at"] is None
+
+
+def test_all_time_unfollowers_tracks_old_losses_and_refollows_across_valid_exports(monkeypatch):
+    db = sqlite3.connect(":memory:")
+    db.row_factory = sqlite3.Row
+    db.executescript("""
+        CREATE TABLE social_relationship_imports
+            (id INTEGER,estate_id TEXT,platform TEXT,imported_at TEXT,validation_status TEXT);
+        CREATE TABLE social_relationship_members
+            (id INTEGER,import_id INTEGER,relationship_type TEXT,username TEXT);
+        INSERT INTO social_relationship_imports VALUES
+            (1,'estate','instagram','2026-08-01','accepted'),
+            (2,'estate','instagram','2026-08-02','quarantined'),
+            (3,'estate','instagram','2026-08-03','accepted'),
+            (4,'estate','instagram','2026-08-04','accepted'),
+            (5,'estate','instagram','2026-08-05','accepted');
+        INSERT INTO social_relationship_members VALUES
+            (1,1,'follower','stays'),(2,1,'follower','old_loss'),(3,1,'follower','returns'),
+            (4,3,'follower','stays'),(5,4,'follower','stays'),(6,4,'follower','returns'),
+            (7,5,'follower','stays'),(8,5,'follower','returns');
+    """)
+    def fetch(query, params):
+        if "WITH timeline" in query:
+            return [dict(row) for row in db.execute(query.replace("%s", "?"), params)]
+        if "DATE_ADD(imported_at" in query:
+            return [{"id": 5}, {"id": 4}]
+        return []
+
+    monkeypatch.setattr(social_module, "estate_id", lambda: "estate")
+    monkeypatch.setattr(social_module, "fetch_all", fetch)
+    monkeypatch.setattr(social_module, "fetch_one", lambda *_: {"import_count": 4, "history_started_at": "2026-08-01"})
+    data = social_module._relationship_history()
+    rows = {row["username"]: row for row in data["all_time_unfollowers"]}
+    assert set(rows) == {"old_loss", "returns"}
+    assert all(row["first_detected_at"] == "2026-08-03" for row in rows.values())
+    assert rows["old_loss"]["follows_now"] == 0
+    assert rows["returns"]["follows_now"] == 1
+    assert data["recent_unfollowers"] == []
+    assert data["summary"]["all_time_unfollowers"] == 2
+    assert data["unfollowers_history_started_at"] == "2026-08-01"
