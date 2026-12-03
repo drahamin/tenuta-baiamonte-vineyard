@@ -62,7 +62,8 @@ def test_expired_social_cache_retries_without_marking_failed_refresh_fresh(tmp_p
     assert json.loads(cache.read_text())["last_checked_at"] == old_checked
 
 
-def test_facebook_permission_failure_does_not_block_instagram_refresh(tmp_path, monkeypatch):
+@pytest.mark.parametrize("engagement_permission_denied", [False, True])
+def test_facebook_permission_failure_does_not_block_instagram_refresh(tmp_path, monkeypatch, engagement_permission_denied):
     cache = tmp_path / "social.json"
     cache.write_text(json.dumps({
         "last_checked_at": "2026-08-29T21:36:21+00:00",
@@ -80,11 +81,16 @@ def test_facebook_permission_failure_does_not_block_instagram_refresh(tmp_path, 
     monkeypatch.setattr(social_module, "_accounts", lambda *_args: ({"id": "page", "access_token": "page-token"}, {"id": "ig"}))
 
     paths = []
-    def graph(path, _token, _fields):
+    def graph(path, _token, fields):
         paths.append(path)
         if path == "page":
             return {"id": "page", "name": "Baiamonte"}
         if path == "page/published_posts":
+            if engagement_permission_denied:
+                if "comments." in fields["fields"]:
+                    raise social_module.MetaGraphError("Requires pages_read_user_content (code 10)")
+                assert "reactions." not in fields["fields"]
+                return {"data": [{"id": "new-fb", "created_time": "2026-09-27T09:00:00+0000", "shares": {"count": 2}}]}
             raise social_module.MetaGraphError("missing Facebook permission")
         if path == "ig":
             return {"id": "ig", "username": "tenuta", "followers_count": 318, "follows_count": 1061, "media_count": 89}
@@ -95,16 +101,28 @@ def test_facebook_permission_failure_does_not_block_instagram_refresh(tmp_path, 
 
     result = social_module.social_dashboard(refresh=True)
     assert "page/published_posts" in paths
-    assert result["facebook"]["live_connected"] is False
-    assert result["facebook"]["error"] == "missing Facebook permission"
+    assert result["facebook"]["live_connected"] is engagement_permission_denied
+    assert result["facebook"]["error"] == (None if engagement_permission_denied else "missing Facebook permission")
     assert result["instagram"]["live_connected"] is True
     assert result["instagram"]["account"]["followers_count"] == 318
     assert result["instagram"]["posts"][0]["id"] == "new-ig"
-    assert result["cache"]["refreshed_channels"] == ["instagram"]
-    assert result["cache"]["refresh_succeeded"] is False
+    assert result["cache"]["refreshed_channels"] == (["facebook", "instagram"] if engagement_permission_denied else ["instagram"])
+    assert result["cache"]["refresh_succeeded"] is engagement_permission_denied
     saved = json.loads(cache.read_text())
-    assert saved["channel_status"]["facebook"]["success"] is False
+    assert saved["channel_status"]["facebook"]["success"] is engagement_permission_denied
     assert saved["channel_status"]["instagram"]["success"] is True
+    if engagement_permission_denied:
+        assert paths.count("page/published_posts") == 2
+        assert result["facebook"]["posts"][0]["id"] == "new-fb"
+        assert saved["facebook"]["engagement_limited"] is True
+        assert result["stats"]["facebook"]["reactions"] is None
+        assert result["stats"]["facebook"]["comments"] is None
+        assert result["stats"]["facebook"]["total_engagements"] is None
+        assert result["stats"]["facebook"]["shares"] == 2
+        cached = social_module.social_dashboard()
+        assert cached["facebook"]["engagement_limited"] is True
+        assert cached["stats"]["facebook"]["reactions"] is None
+        assert paths.count("page/published_posts") == 2
 
 
 def test_scheduled_social_refresh_fails_when_only_stale_cache_is_available(monkeypatch):

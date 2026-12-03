@@ -1,3 +1,7 @@
+## 1.11.191
+
+- Load Facebook posts with the existing Page permissions when Meta restricts reaction and comment counts.
+
 ## 1.11.190
 
 - Check new gate recordings independently of the estate-wide camera refresh and use the matched recording time for crossings.
