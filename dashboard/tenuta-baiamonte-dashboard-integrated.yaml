@@ -2041,47 +2041,6 @@ views:
         - show_name: true
           show_icon: true
           type: button
-          tap_action:
-            action: perform-action
-            perform_action: script.turn_on
-            target:
-              entity_id: script.enable_full_alarm_1_min
-            confirmation:
-              text: Sound the full alarm for one minute?
-          entity: script.enable_full_alarm_1_min
-          show_state: false
-          icon_height: 28px
-          name: Alarm — 1 min
-        - show_name: true
-          show_icon: true
-          type: button
-          tap_action:
-            action: perform-action
-            perform_action: script.turn_on
-            target:
-              entity_id: script.full_alarm
-            confirmation:
-              text: Sound the full alarm for five minutes?
-          entity: script.full_alarm
-          show_state: false
-          icon_height: 28px
-          name: Alarm — 5 min
-        - show_name: true
-          show_icon: true
-          type: button
-          entity: script.disable_full_alarm
-          show_state: false
-          icon_height: 28px
-          name: Reset Alarm
-          icon: mdi:lock-reset
-          tap_action:
-            action: perform-action
-            perform_action: script.turn_on
-            target:
-              entity_id: script.disable_full_alarm
-        - show_name: true
-          show_icon: true
-          type: button
           show_state: false
           icon_height: 28px
           entity: script.1708186224012

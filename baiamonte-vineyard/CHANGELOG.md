@@ -1,3 +1,7 @@
+## 1.11.177
+
+- Remove retired Full Alarm controls from the managed Vineyard Overview dashboard.
+
 ## 1.11.176
 
 - Retire the secondary webserver ERP sync and its Admin controls. Vineyard releases install independently through Home Assistant.
