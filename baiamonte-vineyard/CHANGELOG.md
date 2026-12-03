@@ -1,3 +1,7 @@
+## 1.11.193
+
+- Keep the Admin Email close button visible while a message scrolls, use native dialog dismissal, and ignore message responses after dismissal.
+
 ## 1.11.192
 
 - Show Instagram unfollowers across saved exports and expose Facebook Page followers and likes in Social.
