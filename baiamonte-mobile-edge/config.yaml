@@ -1,5 +1,5 @@
 name: Baiamonte Mobile Edge
-version: "0.1.1"
+version: "0.1.2"
 slug: baiamonte_mobile_edge
 description: Dedicated deny-default native login and read-only relay edge
 arch: [aarch64]
