@@ -2231,7 +2231,10 @@ def vineyard_atlas() -> dict[str, Any]:
         "official_facts": facts,
         "working_vine_map": load_atlas_working_vines(),
         "blocks": fetch_all(
-            "SELECT id,code,name,area_ha,geometry_geojson FROM vineyard_blocks WHERE estate_id=%s AND active=1 ORDER BY code",
+            "SELECT b.id,b.code,b.name,b.area_ha,b.geometry_geojson,b.vine_count,b.planted_year,"
+            "(SELECT GROUP_CONCAT(DISTINCT v.name ORDER BY v.name SEPARATOR ', ') "
+            "FROM block_varieties bv JOIN grape_varieties v ON v.id=bv.variety_id WHERE bv.block_id=b.id) varieties "
+            "FROM vineyard_blocks b WHERE b.estate_id=%s AND b.active=1 ORDER BY b.code",
             (estate_id(),),
         ),
         "terraces": fetch_all(

@@ -185,6 +185,13 @@ function atlasRegistrationCoverage(atlas,parcels,registered,pending){
   if(variety)variety.textContent=Object.entries(area.variety_area_m2||{}).filter(([,value])=>value!=null).map(([name,value])=>`${name==='Alicante'?'Grenache (Alicante in the register)':name}: ${m2(value)}`).join(' · ');
 }
 
+function atlasOperationalBlockLabel(row){
+  const varieties=String(row.varieties??'').split(',').map(name=>name.trim()).filter(Boolean);
+  const variety=[...new Set(varieties.map(name=>/^(grenache|alicante)$/i.test(name)?'Grenache (Alicante)':name))].join(', ')||'Variety not recorded';
+  const raw=row.vine_count,count=raw===null||raw===undefined||raw===''?null:Number(raw);
+  const quantity=Number.isSafeInteger(count)&&count>=0?`${count.toLocaleString()} ${count===1?'vine':'vines'}`:'Vine count not recorded';
+  return {variety,quantity};
+}
 function renderEstateMap(){
   const node=$('estateParcelMap'),status=$('estateMapStatus'),atlas=state.atlas||{},estate=atlas.estate||{},parcels=atlas.parcels||[],buildings=atlas.buildings||[],blocks=atlas.blocks||[];
   if(!node)return;
@@ -264,7 +271,7 @@ function renderEstateMap(){
 
   const landLayer=window.L.featureGroup().addTo(map);
   const referenceParcelStyle={color:'#ffd54a',weight:4,opacity:1,fillOpacity:0,dashArray:'12 5',className:'verified-parcel-path reference'};
-  const blockStyle={color:'#9de0b1',weight:3,opacity:1,dashArray:'7 5',fillColor:'#4f7d5b',fillOpacity:.12,className:'verified-block-path'};
+  const blockStyle={color:'#d9b4ff',weight:4,opacity:1,dashArray:'5 5',fillColor:'#aa73e8',fillOpacity:.29,className:'verified-block-path'};
   const attachParcel=(layer,row,index)=>{
     const reference=`${row.cadastral_sheet||'—'}/${row.parcel_number||index+1}`,name=`Parcel ${reference}`;
     layer.bindTooltip(esc(name),{permanent:true,direction:'center',className:'atlas-parcel-label'});
@@ -280,12 +287,18 @@ function renderEstateMap(){
       attachParcel(window.L.circleMarker([lat,lon],{...parcelStyle,pane:'verifiedLandPane',renderer:verifiedRenderer,radius:8,fillOpacity:.65}),row,index);
     }
   });
-  const blockLayer=window.L.featureGroup();
+  map.createPane('operationalBlocksPane').style.zIndex='520';
+  const blockLayer=window.L.featureGroup(),mappedBlocks=[];
   blocks.forEach(row=>{
     const geometry=geoObject(row.geometry_geojson);
     if(!geometry)return;
-    window.L.geoJSON(geometry,{pane:'verifiedLandPane',renderer:verifiedRenderer,style:blockStyle,pointToLayer:(_feature,latlng)=>window.L.circleMarker(latlng,{...blockStyle,pane:'verifiedLandPane',renderer:verifiedRenderer,radius:6})})
-      .bindTooltip(esc(row.code||row.name||'Vineyard block'),{direction:'top'}).addTo(blockLayer);
+    const {variety,quantity}=atlasOperationalBlockLabel(row), code=row.code||row.name||'Vineyard block';
+    const detail=[code,row.planted_year?`planted ${row.planted_year}`:''].filter(Boolean).join(' · ');
+    const popup=`<b>${esc(variety)}</b><br>${esc(quantity)}<br>${esc(detail)}<br><small>Recorded total for the whole block, not each mapped piece.</small>`;
+    const layer=window.L.geoJSON(geometry,{pane:'operationalBlocksPane',style:blockStyle,pointToLayer:(_feature,latlng)=>window.L.circleMarker(latlng,{...blockStyle,pane:'operationalBlocksPane',radius:6})})
+      .bindTooltip(`<b>${esc(variety)}</b> · ${esc(quantity)}`,{direction:'top',sticky:true})
+      .bindPopup(popup).addTo(blockLayer);
+    if(layer.getBounds().isValid())mappedBlocks.push({layer,variety,quantity,detail,popup});
   });
 
   map.createPane('vineFootprintPane').style.zIndex='521';
@@ -367,6 +380,30 @@ function renderEstateMap(){
     label.append(checkbox,document.createTextNode(name+(checkbox.disabled?' · not mapped':'')));
     choices.append(label);
   });
+  if(mappedBlocks.length){
+    const key=document.createElement('section');
+    key.className='atlas-block-key';
+    key.setAttribute('aria-label','Operational block details');
+    key.innerHTML='<div class="atlas-block-key-heading"><b>Operational blocks</b><small>Recorded vine counts are for whole blocks.</small></div>';
+    const items=document.createElement('div');
+    items.className='atlas-block-key-items';
+    for(const {layer,variety,quantity,detail,popup} of mappedBlocks){
+      const button=document.createElement('button');
+      button.type='button';
+      button.innerHTML=`<span class="atlas-block-swatch" aria-hidden="true"></span><span><b>${esc(variety)}</b><small>${esc(detail)}</small></span><strong>${esc(quantity)}</strong>`;
+      button.onclick=()=>{
+        const bounds=layer.getBounds();
+        map.fitBounds(bounds.pad(.15),{animate:false,maxZoom:20});
+        window.L.popup().setLatLng(bounds.getCenter()).setContent(popup).openOn(map);
+      };
+      items.append(button);
+    }
+    key.append(items);
+    controls.append(key);
+    const setKeyVisibility=()=>{key.hidden=!map.hasLayer(blockLayer)};
+    setKeyVisibility();
+    map.on('overlayadd overlayremove',setKeyVisibility);
+  }
   if(unmappedParcels.length){const tray=document.createElement('div');tray.className='estate-unmapped-tray';tray.innerHTML=`<b>${unmappedParcels.length} parcel${unmappedParcels.length===1?'':'s'} need map coordinates</b>${unmappedParcels.map(row=>`<button type="button" data-unmapped-parcel="${parcels.indexOf(row)}">${esc(`Sheet ${row.cadastral_sheet||'—'} · ${row.parcel_number||'—'}`)}</button>`).join('')}`;node.append(tray);tray.querySelectorAll('[data-unmapped-parcel]').forEach(button=>button.onclick=()=>openParcel(Number(button.dataset.unmappedParcel)))}
   const expand=controls.querySelector('[data-estate-tool="fullscreen"]'),panel=node.closest('.estate-map-panel');
   expand.onclick=()=>{
