@@ -1,3 +1,7 @@
+## 1.11.186
+
+- Prefer the INGV thermal camera on the TV Etna page after local sunset, with visible-light cameras during daylight.
+
 ## 1.11.185
 
 - Add a separate Atlas Imagery Review layer backed by an optional private snapshot. Leave official footprints and acreage unchanged.
