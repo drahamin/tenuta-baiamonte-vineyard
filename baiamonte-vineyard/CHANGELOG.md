@@ -1,3 +1,8 @@
+## 1.11.190
+
+- Check new gate recordings independently of the estate-wide camera refresh and use the matched recording time for crossings.
+- Show confirmed parking times in presence with their source and count gate crossings separately.
+
 ## 1.11.189
 
 - Put the kiosk name, device ID and LAN address inside the shared TV header.

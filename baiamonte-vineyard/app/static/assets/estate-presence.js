@@ -11,8 +11,9 @@ function estatePresenceMarkup(payload,prefix){
     const sightings=Number(person.eufy_sightings)||0;
     const count=sightings>0?`<span class="${prefix}-presence-count" title="${sightings} Eufy sightings today">${sightings}</span>`:'';
     const arrival=Date.parse(person.arrived_at),departure=Date.parse(person.departed_at);
-    const gateTimes=[Number.isFinite(arrival)?`Arrived ${timeFormat.format(arrival)}`:'',
-      Number.isFinite(departure)?`Left ${timeFormat.format(departure)}`:''].filter(Boolean).join(' · ');
+    const parkingArrival=Date.parse(person.parking_arrived_at),parkingDeparture=Date.parse(person.parking_departed_at);
+    const gateTimes=[Number.isFinite(arrival)?`Arrived ${timeFormat.format(arrival)}`:Number.isFinite(parkingArrival)?`Reached parking ${timeFormat.format(parkingArrival)}`:'',
+      Number.isFinite(departure)?`Left ${timeFormat.format(departure)}`:Number.isFinite(parkingDeparture)?`Left parking ${timeFormat.format(parkingDeparture)}`:''].filter(Boolean).join(' · ');
     const first=Date.parse(person.first_seen_at),last=Date.parse(person.last_seen_at);
     const minutes=Math.floor((last-first)/60000);
     const duration=minutes>=60?`${Math.floor(minutes/60)}h ${minutes%60}m`:`${minutes}m`;

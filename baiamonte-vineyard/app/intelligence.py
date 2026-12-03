@@ -704,6 +704,9 @@ def _best_eufy_recognition_image(
     trigger["event_types"] = list(dict.fromkeys([
         *(trigger.get("event_types") or []), "image_source:homebase_stored_recording",
     ]))[:32]
+    if strict_event_match:
+        trigger["detected_at"] = str(event["start"])
+        trigger["event_types"].append("timestamp_source:homebase_recording")
     return candidate, candidate_type, "homebase_stored_recording"
 
 
@@ -1946,9 +1949,8 @@ def refresh_camera_awareness() -> dict[str, Any]:
     gate_cameras = {str(row["camera_entity_id"]) for row in security_sources if row["source_role"] in GATE_ROLES}
     vehicle_event_triggers = _worker_vehicle_event_triggers(payload, configured_vehicle_cameras)
     retained_gate_triggers = _retained_gate_event_triggers(payload, gate_cameras, datetime.now(timezone.utc))
-    retained_cameras = {row["camera_entity_id"] for row in retained_gate_triggers}
     security_triggers = retained_gate_triggers + [
-        row for row in vehicle_event_triggers if row["camera_entity_id"] not in retained_cameras
+        row for row in vehicle_event_triggers if row["camera_entity_id"] not in gate_cameras
     ]
     wildlife_event_triggers = _wildlife_event_triggers(payload)
     return {
