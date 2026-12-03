@@ -62,6 +62,7 @@ class Settings(BaseSettings):
     external_public_location_queries_enabled: bool = False
     sentinel_public_processing_enabled: bool = False
     gw2000_entity_prefix: str = "gw2000,ecowitt"
+    tv_gw2000_gateway_ipv4: str = ""
     whatsapp_verify_token: str = ""
     whatsapp_access_token: str = ""
     whatsapp_test_access_token: str = ""

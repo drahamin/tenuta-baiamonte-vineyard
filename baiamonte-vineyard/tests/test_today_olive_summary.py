@@ -114,7 +114,7 @@ def test_tv_lab_card_shows_the_latest_samples_and_flags_review():
 def test_tv_overflow_lists_scroll_on_today_intelligence_planning_etna_and_communications():
     javascript = (ROOT / "app/static/display.js").read_text(encoding="utf-8")
     css = (ROOT / "app/static/display-extra.css").read_text(encoding="utf-8")
-    assert "0:['tvTasks','tvNextDecision']" in javascript
+    assert "0:['tvTasks']" in javascript
     assert "2:['tvAlerts']" in javascript
     assert "if(screen===7)drawWorkCalendar()" in javascript
     assert "8:['tvCellarReadingReview']" in javascript

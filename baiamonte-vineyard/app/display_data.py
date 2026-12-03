@@ -28,6 +28,7 @@ from .process_runtime import processing_runtime_snapshot
 from .etna import etna_display_status
 from .airport import airport_status
 from .weather_advisory import severe_weather_advisories
+from .weather_gateway import weather_gateway_readings
 from .planning_sync import planning_view
 from .production_impact import adjust_production_forecasts
 from .historical_dashboard import all_vintage_rows, historical_forecast_evidence, reconciled_vintage_history
@@ -137,8 +138,9 @@ def display_resolved_alerts(estate: str) -> list[dict[str, Any]]:
 _TV_WEATHER_FIELDS = (
     "temp_c", "humidity_pct", "rain_mm", "wind_kph", "feels_like_c", "wind_gust_kph",
     "pressure_hpa", "solar_wm2", "uv_index", "leaf_wetness_pct", "soil_moisture_pct",
-    "dew_point_c", "vpd_kpa",
+    "dew_point_c", "vpd_kpa", "rain_rate_mm_h", "gust_max_today_kph", "soil_temp_c",
 )
+_TV_DAILY_WEATHER_FIELDS = {"rain_mm", "gust_max_today_kph"}
 
 
 def _display_weather_time(value: Any) -> datetime | None:
@@ -155,11 +157,14 @@ def display_current_weather(
     station_reports: dict[str, Any],
     now: datetime,
     estate_zone: ZoneInfo,
+    gateway: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Project a TV reading per sensor while retaining the original observation series."""
     metrics = station_reports.get("metrics") or {}
     result = {"condition": live.get("condition"), "field_times": {}, "older_fields": []}
     live_time = _display_weather_time(live.get("observed_at"))
+    gateway = gateway or {}
+    gateway_time = _display_weather_time(gateway.get("observed_at"))
     estate_day = now.astimezone(estate_zone).date()
     recorded = [(_display_weather_time(row.get("observed_at")), row) for row in history]
     for field in _TV_WEATHER_FIELDS:
@@ -169,11 +174,12 @@ def display_current_weather(
             candidates = [(report_time, report["value"])]
         else:
             candidates = [(live_time, live.get(field))]
+        candidates.append((gateway_time, gateway.get(field)))
         candidates.extend((at, row.get(field)) for at, row in recorded)
         latest = max(
             ((at, value) for at, value in candidates if at and value is not None and at <= now
              and (at.astimezone(estate_zone).date() == estate_day
-                  if field == "rain_mm" else now - at <= timedelta(hours=2))),
+                  if field in _TV_DAILY_WEATHER_FIELDS else now - at <= timedelta(hours=2))),
             key=lambda item: item[0],
             default=None,
         )
@@ -1254,10 +1260,11 @@ def _build_display_payload(year: int | None = None) -> dict[str, Any]:
         estate_zone = ZoneInfo(settings.tv_time_zone or "Europe/Rome")
     except (ZoneInfoNotFoundError, ValueError):
         estate_zone = ZoneInfo("Europe/Rome")
+    gateway = weather_gateway_readings(str(runtime_option("tv_gw2000_gateway_ipv4", settings.tv_gw2000_gateway_ipv4)))
     now = datetime.now(timezone.utc)
     estate_today = now.astimezone(estate_zone).date()
     today_weather = display_current_weather(
-        recorded_weather, live_weather, home_assistant.get("weather_station_reports") or {}, now, estate_zone,
+        recorded_weather, live_weather, home_assistant.get("weather_station_reports") or {}, now, estate_zone, gateway,
     )
     vineyard_stage = vineyard_year_stage(today=estate_today, vintage_year=year, varieties=display_varieties, harvested_kg=harvested)
     status = system_status_payload(home_assistant)

@@ -95,9 +95,9 @@ def test_release_evidence_route_is_admin_only_and_read_only():
 
 def test_packaged_manifest_matches_unique_release_and_exact_allowlist():
     manifest = release_evidence.load_release_manifest(ROOT / "release-manifest.json")
-    assert manifest["release_version"] == "1.11.195"
-    assert manifest["release_id"] == "baiamonte-tv-lab-card-fit-1.11.195"
-    assert manifest["reviewed_base_commit"] == "4bf38f40834b31c12afbacff1e1b1a05fc16aa62"
+    assert manifest["release_version"] == "1.11.196"
+    assert manifest["release_id"] == "baiamonte-tv-weather-today-fit-1.11.196"
+    assert manifest["reviewed_base_commit"] == "62e482a7e1bb1dc5917373d45aac60c454520858"
     assert {"app/mcp_server.py", "app/personal_whatsapp_identity.py"} <= set(manifest["files"])
     assert "app/domains/mobile_weather_reports.py" in manifest["files"]
     assert "app/domains/mobile_cellar_projection.py" in manifest["files"]
@@ -110,7 +110,7 @@ def test_packaged_manifest_matches_unique_release_and_exact_allowlist():
     assert "app/remote_erp.py" in manifest["files"]
     assert "app/intelligence.py" in manifest["files"]
     configured = (ROOT / "config.yaml").read_text(encoding="utf-8")
-    assert 'version: "1.11.195"' in configured
+    assert 'version: "1.11.196"' in configured
     assert "app/static/assets/messaging.js" in manifest["files"]
     assert "app/domains/mobile_work_review_qualifier.py" in manifest["files"]
     assert "app/domains/mobile_work_review_metadata.py" in manifest["files"]
