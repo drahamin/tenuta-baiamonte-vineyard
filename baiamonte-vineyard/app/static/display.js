@@ -9,6 +9,30 @@ function cellarStageClass(stage){const value=String(stage||'').toLowerCase();if(
 const tvPreferenceKey='baiamonte-tv-controls';function loadTvPreferences(){try{return JSON.parse(localStorage.getItem(tvPreferenceKey)||'{}')}catch(_error){return{}}}function saveTvPreferences(){try{localStorage.setItem(tvPreferenceKey,JSON.stringify(tvPreferences))}catch(_error){}}
 let tvPreferences=loadTvPreferences(),screen=0,paused=false,timer,refreshTimer,cycleSeconds=25,refreshSeconds=120,cameraRefreshSeconds=300,configuredCycleSeconds=25,configuredMapBrightness=125,displayTimeZone='Europe/Rome',year=Number(new Intl.DateTimeFormat('en',{year:'numeric',timeZone:displayTimeZone}).format(new Date())),refreshInFlight=false,pendingDisplayData=null,cameraRefreshInFlight=false,remoteFeedbackTimer,lastRemoteAction='',lastRemoteAt=0,todayMarkerPulse=0;const remoteKeysDown=new Set(),cameraScreens=[3,4,12,13,14],cameraPageNext={3:0,4:0,12:0,13:0,14:0},cameraFailureState=new Map(),configuredMapZoom={adsb:0,ais:0,weather:2},mapZoomOverride={adsb:null,ais:null,weather:null};
 const tvPageSet=document.documentElement.dataset.pageSet==='estate-default'?'estate-default':'original';
+const tvSessionKey=`baiamonte-tv:${document.documentElement.dataset.displayDevice||'unassigned'}:${tvPageSet}`;
+function readTvSession(key){
+  try{return JSON.parse(sessionStorage.getItem(`${tvSessionKey}:${key}`))}
+  catch(_error){return null}
+}
+function writeTvSession(key,value){
+  try{sessionStorage.setItem(`${tvSessionKey}:${key}`,JSON.stringify(value));return true}
+  catch(_error){return false}
+}
+let initialTvView=readTvSession('view');
+function saveTvView(){writeTvSession('view',{screen,paused})}
+function reloadForTvVersion(currentVersion){
+  const loadedVersion=document.querySelector('meta[name="baiamonte-version"]')?.content;
+  if(!loadedVersion||!currentVersion)return false;
+  const previousAttempt=readTvSession('version-reload');
+  if(loadedVersion===currentVersion){
+    if(previousAttempt)writeTvSession('version-reload',null);
+    return false;
+  }
+  const attempt=`${loadedVersion}:${currentVersion}`;
+  if(previousAttempt===attempt||!writeTvSession('version-reload',attempt))return false;
+  location.reload();
+  return true;
+}
 function applyTvPageSet(){
   const badge=$('tvPageSetBadge');if(badge)badge.textContent=tvPageSet==='estate-default'?'ESTATE DEFAULT':'ORIGINAL';
   if(tvPageSet!=='estate-default')return;
@@ -64,7 +88,7 @@ function manageLowPowerFrames(activeScreen){
   }
   if(active&&active.getAttribute('src')!==active.dataset.src)active.setAttribute('src',active.dataset.src);
 }
-function show(index){const enabled=enabledScreens();screen=enabled.includes(Number(index))?Number(index):(enabled[0]??0);document.body.classList.toggle('tv-communications-active',screen===11);document.body.classList.toggle('tv-work-active',screen===7);document.querySelectorAll('.screen').forEach(node=>node.classList.toggle('active',Number(node.dataset.screen)===screen));document.querySelectorAll('[data-go]').forEach(node=>node.classList.toggle('active',Number(node.dataset.go)===screen));manageLowPowerFrames(screen);if($('tvPageSelect'))$('tvPageSelect').value=String(screen);if(screen!==0&&pendingDisplayData){const payload=pendingDisplayData;pendingDisplayData=null;render(payload)}if(cameraScreens.includes(screen))refreshCameras();if(screen===5){refreshTraffic('adsb');setTimeout(()=>wakeTrafficFrame('adsb'),150)}if(screen===6){refreshTraffic('ais');setTimeout(()=>wakeTrafficFrame('ais'),150)}if(screen===9)setTimeout(wakeWeatherFrame,150);if(screen===2)fitResolvedAlerts();if(screen===7){drawWorkCalendar();refreshWorkCalendarPresence()}redraw();restoreTvFocus()}
+function show(index){const enabled=enabledScreens();screen=enabled.includes(Number(index))?Number(index):(enabled[0]??0);saveTvView();document.body.classList.toggle('tv-communications-active',screen===11);document.body.classList.toggle('tv-work-active',screen===7);document.querySelectorAll('.screen').forEach(node=>node.classList.toggle('active',Number(node.dataset.screen)===screen));document.querySelectorAll('[data-go]').forEach(node=>node.classList.toggle('active',Number(node.dataset.go)===screen));manageLowPowerFrames(screen);if($('tvPageSelect'))$('tvPageSelect').value=String(screen);if(screen!==0&&pendingDisplayData){const payload=pendingDisplayData;pendingDisplayData=null;render(payload)}if(cameraScreens.includes(screen))refreshCameras();if(screen===5){refreshTraffic('adsb');setTimeout(()=>wakeTrafficFrame('adsb'),150)}if(screen===6){refreshTraffic('ais');setTimeout(()=>wakeTrafficFrame('ais'),150)}if(screen===9)setTimeout(wakeWeatherFrame,150);if(screen===2)fitResolvedAlerts();if(screen===7){drawWorkCalendar();refreshWorkCalendarPresence()}redraw();restoreTvFocus()}
 function moveScreen(direction){const enabled=enabledScreens(),position=Math.max(0,enabled.indexOf(screen));show(enabled[(position+direction+enabled.length)%enabled.length])}
 function schedule(){clearInterval(timer);timer=setInterval(()=>{if(!paused)moveScreen(1)},Math.max(10,cycleSeconds)*1000)}
 const tvOverflowListIds={0:['tvTasks','tvNextDecision'],2:['tvLabs','tvAlerts'],8:['tvCellarReadingReview'],9:['tvWeatherStats','tvWeatherForecast'],10:['tvEtnaNotices'],11:['tvRecentCommunications','tvCommunicationReview','tvCommunicationAlerts']},tvOverflowScrollState=new Map();
@@ -142,7 +166,7 @@ function labDecisionBrief(labs={}){
     return `<section class="tv-lab-sample ${review?'review':''}"><div><b>${esc(sample.sample_name||sample.sample_type||'Laboratory sample')}</b><span class="tv-lab-meta"><time>${esc(sampleDate)}</time> · <span class="tv-lab-review">${esc(summary)}</span></span></div><p>${results.slice(0,3).map(item=>`<span>${esc(item.analyte_name)} <strong>${esc(item.numeric_value==null?item.text_value||'—':fmt(item.numeric_value))} ${esc(item.unit||'')}</strong></span>`).join('')||'<span>No measured results recorded</span>'}${results.length>3?`<span>+${results.length-3} results</span>`:''}</p>${sample.decision_action&&!pending?`<small>${esc(sample.decision_action)}</small>`:''}${sample.next_check_at?`<small>Next check ${esc(communicationTime(sample.next_check_at))}</small>`:''}</section>`;
   }).join('');
 }
-function setPaused(value){paused=Boolean(value);$('pause').textContent=paused?'▶':'Ⅱ';$('pause').setAttribute('aria-label',paused?'Resume rotation':'Pause rotation');$('pause').title=paused?'Resume rotation':'Pause rotation'}
+function setPaused(value){paused=Boolean(value);saveTvView();$('pause').textContent=paused?'▶':'Ⅱ';$('pause').setAttribute('aria-label',paused?'Resume rotation':'Pause rotation');$('pause').title=paused?'Resume rotation':'Pause rotation'}
 function setMapBrightness(value,persist=false){const normalized=Math.min(180,Math.max(80,Number(value)||125));document.documentElement.style.setProperty('--traffic-map-brightness',String(normalized/100));$('tvBrightness').value=String(normalized);$('tvBrightnessValue').textContent=`${normalized}%`;if(persist){tvPreferences.mapBrightness=normalized;saveTvPreferences()}}
 function setCycleSeconds(value,persist=false){cycleSeconds=Math.min(120,Math.max(10,Number(value)||25));$('tvCycle').value=String(cycleSeconds);$('tvCycleValue').textContent=`${cycleSeconds} sec`;schedule();if(persist){tvPreferences.cycleSeconds=cycleSeconds;saveTvPreferences()}}
 function syncPageOptions(){const select=$('tvPageSelect'),buttons=[...document.querySelectorAll('nav [data-go]')].filter(button=>!button.hidden);select.innerHTML=buttons.map(button=>`<option value="${esc(button.dataset.go)}">${esc(button.textContent.trim())}</option>`).join('');select.value=String(screen)}
@@ -403,7 +427,6 @@ function renderEtnaDisplay(e){
   $('tvEtnaSeismicEvents').innerHTML=[...events].sort((a,b)=>Date.parse(b.time)-Date.parse(a.time)).slice(0,3).map(event=>`<div class="tv-etna-quake"><strong>${event.magnitude!=null&&Number.isFinite(Number(event.magnitude))?`M${Number(event.magnitude).toFixed(1)}`:'—'}</strong><b>${esc(event.place||'Etna region')}</b><small>${esc(dateLabel(event.time))}${event.depth_km==null?'':` · ${esc(event.depth_km)} km deep`}</small></div>`).join('')||'<div class="empty">No earthquakes in the current INGV feed.</div>';
 }
 function render(d){
-  const loadedVersion=document.querySelector('meta[name="baiamonte-version"]')?.content,currentVersion=String(d.version||'');if(loadedVersion&&currentVersion&&loadedVersion!==currentVersion){location.reload();return}
   window.data=d;
   configuredCycleSeconds=Number(d.display?.cycle_seconds)||25;configuredMapBrightness=Math.min(180,Math.max(80,Number(d.display?.map_brightness_percent)||125));refreshSeconds=Number(d.display?.refresh_seconds)||120;cameraRefreshSeconds=Math.max(300,refreshSeconds);setMapBrightness(tvPreferences.mapBrightness??configuredMapBrightness);setCycleSeconds(tvPreferences.cycleSeconds??configuredCycleSeconds);setEtnaPage(d.display?.etna_enabled!==false);setLowPowerCameraPages();syncPageOptions();clearInterval(refreshTimer);refreshTimer=setInterval(refresh,Math.max(30,refreshSeconds)*1000);
   setDisplayTimeZone(d.display?.time_zone||'Europe/Rome');clock();
@@ -560,14 +583,25 @@ async function refreshTvPresence(){
 }
 function reportDisplayError(error){try{const message=String(error?.stack||error?.message||error||'Unknown kiosk render error').slice(0,1800);fetch('api/client-error',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message,user_agent:navigator.userAgent,version:document.querySelector('meta[name="baiamonte-version"]')?.content||''}),keepalive:true}).catch(()=>{})}catch(_reportError){}}
 window.addEventListener('error',event=>reportDisplayError(event.error||event.message));window.addEventListener('unhandledrejection',event=>reportDisplayError(event.reason));
-let retriedDisplayGeneration=null;
+let retriedDisplayGeneration=null,displayRefreshFailures=0,displayRetryTimer,displayReady=false;
 async function refresh(force=false){
   if(refreshInFlight)return;
   refreshInFlight=true;
+  clearTimeout(displayRetryTimer);
   try{
     const payload=await get('api/display-data');
+    if(reloadForTvVersion(String(payload.version||'')))return;
     if(!force&&screen===0&&window.data&&!paused)pendingDisplayData=payload;
     else{pendingDisplayData=null;render(payload)}
+    if(!displayReady&&initialTvView){
+      const view=initialTvView;
+      initialTvView=null;
+      show(view.screen);
+      setPaused(view.paused);
+    }
+    displayReady=true;
+    displayRefreshFailures=0;
+    $('offline').hidden=true;
     const generation=payload.generated_at;
     if(generation&&generation!==retriedDisplayGeneration&&Date.now()-new Date(generation).getTime()>90000){
       retriedDisplayGeneration=generation;
@@ -575,7 +609,10 @@ async function refresh(force=false){
     }
   }catch(error){
     reportDisplayError(error);
-    $('offline').hidden=false;
+    displayRefreshFailures+=1;
+    if(!displayReady||displayRefreshFailures>=3)$('offline').hidden=false;
+    const retryMs=Math.min(30000,5000*2**Math.min(displayRefreshFailures-1,3));
+    displayRetryTimer=setTimeout(()=>{if(!document.hidden)void refresh()},retryMs);
   }finally{refreshInFlight=false}
 }
 document.querySelectorAll('[data-go]').forEach(button=>button.onclick=()=>show(button.dataset.go));$('previous').onclick=()=>moveScreen(-1);$('next').onclick=()=>moveScreen(1);$('pause').onclick=()=>setPaused(!paused);$('controlToggle').onclick=()=>toggleControlPanel();$('controlClose').onclick=()=>toggleControlPanel(false);$('tvPageSelect').onchange=event=>show(event.target.value);$('tvBrightness').oninput=event=>setMapBrightness(event.target.value,true);$('tvCycle').oninput=event=>setCycleSeconds(event.target.value,true);$('refreshNow').onclick=()=>refresh(true);$('controlReset').onclick=resetLocalControls;$('fullscreen').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();document.addEventListener('keydown',handleSamsungRemote,true);document.addEventListener('keyup',handleSamsungRemote,true);document.addEventListener('click',event=>{if(!$('tvControlPanel')?.contains(event.target))setTimeout(restoreTvFocus,0)});document.addEventListener('visibilitychange',()=>{if(!document.hidden){registerSamsungRemoteKeys();restoreTvFocus();refresh();refreshTvPresence();if(cameraScreens.includes(screen))refreshCameras();if(screen===5)refreshTraffic('adsb');if(screen===6)refreshTraffic('ais')}});document.querySelectorAll('.app-map-host iframe').forEach(bindFrameRemoteControls);window.addEventListener('resize',()=>{redraw();fitResolvedAlerts();if(screen===7)drawWorkCalendar()});window.addEventListener('focus',restoreTvFocus);window.addEventListener('pageshow',()=>{registerSamsungRemoteKeys();restoreTvFocus()});registerSamsungRemoteKeys();restoreTvFocus();syncPageOptions();setMapBrightness(tvPreferences.mapBrightness??125);setCycleSeconds(tvPreferences.cycleSeconds??25);clock();setInterval(clock,document.documentElement.dataset.lowPower==='true'?15000:1000);refresh();refreshTvPresence();setInterval(refreshTvPresence,60000);setInterval(refreshWorkCalendarPresence,60000);setInterval(()=>refreshCameras(),60000);setInterval(()=>{if(screen===5)refreshTraffic('adsb');if(screen===6)refreshTraffic('ais')},60000);setInterval(()=>{if(!tvUrgentFindings.length)return;tvUrgentRotationIndex+=1;drawTvUrgentFindings()},12000);setInterval(()=>{if(document.hidden||screen!==2)return;todayMarkerPulse+=.55;redraw()},500);setInterval(()=>{if(document.hidden)return;scrollTvOverflowLists()},1000);
