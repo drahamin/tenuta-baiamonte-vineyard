@@ -162,6 +162,13 @@
 .atlas-map-controls legend,.atlas-map-controls label{font-size:12px;font-weight:750}
 .atlas-map-controls label{display:inline-flex;align-items:center;gap:5px}
 .atlas-map-controls input{accent-color:var(--gold)}
+#mailDialog{padding:0;max-height:calc(100dvh - 16px)}
+#mailDialog .mail-dialog-body{display:grid;grid-template-rows:auto minmax(0,1fr);max-height:min(90vh,calc(100dvh - 16px));padding:0;overflow:hidden}
+#mailDialog .dialog-head{align-items:flex-start;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line)}
+#mailDialog .dialog-head h2{margin:3px 0 0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+#mailDialog .mail-close-form{flex:0 0 44px;margin:0}
+#mailDialog [data-close-mail]{width:44px;height:44px;padding:0;line-height:1;border:1px solid var(--line);border-radius:10px;background:var(--cream);color:var(--ink)}
+#mailDialog .mail-dialog-scroll{min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px 18px 18px}
 .atlas-block-key{padding:8px 10px;border:1px solid var(--line);border-radius:9px}
 .atlas-block-key-heading{display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 10px;margin-bottom:6px}
 .atlas-block-key-heading small,.atlas-block-key-items small{color:var(--muted)}
