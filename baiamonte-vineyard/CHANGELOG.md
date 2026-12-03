@@ -1,3 +1,7 @@
+## 1.11.195
+
+- Fit the newest complete lab sample cards on the TV Intelligence page and show how many fit.
+
 ## 1.11.194
 
 - Show Facebook reactions and comments and Instagram likes and comments on each post. Show Facebook Page Insights when Meta supplies them.
