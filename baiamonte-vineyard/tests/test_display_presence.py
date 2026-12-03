@@ -160,6 +160,12 @@ def test_calendar_presence_marks_dates_with_named_and_generic_evidence(monkeypat
             assert "observation_zone NOT IN ('front_gate','rear_gate')" in query
             return [{"person_entity": "person.giancarlo",
                      "observed_at": datetime(2026, 11, 30, 23, 5, tzinfo=timezone.utc)}]
+        if "estate_vehicle_movements" in query:
+            assert "m.movement_state='parked' AND m.review_status='confirmed'" in query
+            assert "m.observation_zone NOT IN ('front_gate','rear_gate')" in query
+            assert "k.active=1 AND k.person_entity IS NOT NULL" in query
+            assert "SELECT MIN(m.observed_at) observed_at" in query
+            return [{"observed_at": datetime(2026, 12, 2, 10, tzinfo=timezone.utc)}]
         return [
             {"camera_entity_id": "camera.rear_gate", "camera_name": "Rear Gate",
              "observed_at": datetime(2026, 11, 29, 10, tzinfo=timezone.utc)},
@@ -169,7 +175,7 @@ def test_calendar_presence_marks_dates_with_named_and_generic_evidence(monkeypat
 
     monkeypatch.setattr(display_presence, "estate_id", lambda: "estate")
     monkeypatch.setattr(display_presence, "fetch_all", fetch)
-    minute = int(NOW.timestamp()) // 60
+    minute = int(datetime(2026, 12, 2, 13, tzinfo=timezone.utc).timestamp()) // 60
     display_presence.calendar_presence_days.cache_clear()
     try:
         payload = display_presence.calendar_presence_days(minute)
@@ -177,6 +183,7 @@ def test_calendar_presence_marks_dates_with_named_and_generic_evidence(monkeypat
         display_presence.calendar_presence_days.cache_clear()
     assert payload == {"days": {
         "2026-12-01": {"presence": True, "giancarlo": True},
+        "2026-12-02": {"presence": True, "giancarlo": False},
         "2026-11-30": {"presence": True, "giancarlo": False},
     }}
 
