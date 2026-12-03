@@ -1,5 +1,5 @@
 name: Baiamonte Vineyard
-version: "1.11.195"
+version: "1.11.196"
 slug: baiamonte_vineyard
 description: Vineyard, harvest, enology, weather, and reporting for Tenuta Baiamonte
 url: https://github.com/drahamin/tenuta-baiamonte-vineyard
@@ -78,6 +78,7 @@ options:
   external_public_location_queries_enabled: false
   sentinel_public_processing_enabled: false
   gw2000_entity_prefix: "gw2000,ecowitt"
+  tv_gw2000_gateway_ipv4: ""
   whatsapp_verify_token: ""
   whatsapp_access_token: ""
   whatsapp_test_access_token: ""
@@ -286,6 +287,7 @@ schema:
   external_public_location_queries_enabled: bool
   sentinel_public_processing_enabled: bool
   gw2000_entity_prefix: str
+  tv_gw2000_gateway_ipv4: str
   whatsapp_verify_token: password?
   whatsapp_access_token: password?
   whatsapp_test_access_token: password?

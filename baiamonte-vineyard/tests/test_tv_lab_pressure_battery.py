@@ -161,3 +161,40 @@ def test_tv_weather_keeps_per_sensor_clocks_and_excludes_yesterdays_rain():
     current = display_data.display_current_weather(history, live, reports, now, ZoneInfo("Europe/Rome"))
     assert "rain_mm" not in current
     assert history[-1]["temp_c"] == 4.8 and history[0]["rain_mm"] == 3
+
+
+def test_tv_weather_projects_gateway_zeroes_and_only_same_day_max_gust():
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+
+    now = datetime(2026, 12, 3, 23, 30, tzinfo=timezone.utc)
+    history = [
+        {"observed_at": "2026-12-03T22:59:00Z", "gust_max_today_kph": 42},
+        {"observed_at": "2026-12-03T23:01:00Z", "soil_temp_c": 8.4},
+    ]
+    reports = {"metrics": {"gust_max_today_kph": {"reported_at": "2026-12-03T22:59:00Z", "value": 42}}}
+    gateway = {"observed_at": now, "solar_wm2": 0, "uv_index": 0, "rain_rate_mm_h": 0, "soil_moisture_pct": 40}
+    weather = display_data.display_current_weather(history, {}, reports, now, ZoneInfo("Europe/Rome"), gateway)
+
+    assert weather["solar_wm2"] == weather["uv_index"] == weather["rain_rate_mm_h"] == 0
+    assert weather["soil_moisture_pct"] == 40 and weather["soil_temp_c"] == 8.4
+    assert "gust_max_today_kph" not in weather
+    assert weather["field_times"]["solar_wm2"] == now
+    assert "soil_temp_c" in weather["older_fields"]
+    assert "leaf_wetness_pct" not in weather
+
+
+def test_tv_weather_gateway_parses_only_valid_commissioned_channels():
+    from app.weather_gateway import parse_weather_gateway
+
+    readings = parse_weather_gateway({
+        "common_list": [
+            {"id": "0x19", "val": "2.5 m/s"},
+            {"id": "0x15", "val": "0.00 W/m2"},
+            {"id": "0x17", "val": "0"},
+        ],
+        "piezoRain": [{"id": "0x0E", "val": "0.0 mm/Hr"}],
+        "ch_soil": [{"channel": "2", "humidity": "14%"}, {"channel": "1", "humidity": "40%"}],
+    })
+    assert readings == {"gust_max_today_kph": 9, "solar_wm2": 0, "uv_index": 0, "rain_rate_mm_h": 0, "soil_moisture_pct": 40}
+    assert parse_weather_gateway({"ch_soil": [{"channel": "1", "humidity": "140%"}]}) == {}

@@ -741,3 +741,96 @@ header{height:10vh;min-height:72px}main{height:81vh;padding-left:3.2vw;padding-r
 .tv-kiosk-identity small{color:var(--muted);font-size:inherit;font-variant-numeric:tabular-nums}
 .tv-kiosk-identity small:empty,.tv-kiosk-identity-integrated #rahamin-kiosk-id{display:none}
 @media(max-width:700px){.tv-kiosk-identity #tvKioskDeviceId{display:none}}
+
+
+/* Keep the decision text and its weather footer in a single reading order. */
+.screen[data-screen="0"] #tvNextDecision{
+  flex:0 0 auto;
+  height:auto;
+  max-height:none;
+  overflow:visible;
+}
+
+/* Trade excess padding for complete forecast and season cards on 4K TVs. */
+@media (min-width:3200px) and (min-height:1800px) and (min-aspect-ratio:16/10){
+  .screen[data-screen="0"] .dashboard-grid{
+    grid-template-rows:minmax(0,1.2fr) minmax(0,1fr);
+  }
+  .screen[data-screen="0"] .tv-today-weather-primary{
+    flex:0 0 auto;
+  }
+  .screen[data-screen="0"] .tv-today-weather-primary>div{
+    padding-block:.32vh!important;
+  }
+  .screen[data-screen="0"] .tv-today-weather-detail>span,
+  .screen[data-screen="0"] .tv-today-forecast>span{
+    padding-block:.28vh;
+  }
+  .screen[data-screen="0"] .tv-season-card .harvest-glance{
+    gap:.25vh;
+  }
+  .screen[data-screen="0"] .tv-season-focus{
+    padding-block:.22vh;
+  }
+  .screen[data-screen="0"] .today-tv-metrics .metric:nth-child(4) strong{
+    white-space:normal;
+    overflow-wrap:anywhere;
+  }
+  .screen[data-screen="0"] .tv-today-weather-primary,
+  .screen[data-screen="0"] .tv-today-weather-detail,
+  .screen[data-screen="0"] .tv-today-forecast{
+    padding-block:.26vh!important;
+  }
+  .screen[data-screen="0"] .next-decision p,
+  .screen[data-screen="0"] .next-decision>b{
+    font-size:clamp(17px,.73vw,29px);
+    line-height:1.15;
+  }
+  .screen[data-screen="0"] .next-decision p{
+    margin:.18vh 0;
+  }
+}
+
+@media (min-width:1000px) and (max-height:820px) and (min-aspect-ratio:16/10){
+  .screen[data-screen="0"] .tv-today-weather-primary{
+    grid-template-columns:repeat(4,minmax(0,1fr));
+    flex:0 0 auto;
+  }
+  .screen[data-screen="0"] .tv-today-weather-detail{
+    grid-template-columns:repeat(5,minmax(0,1fr));
+  }
+  .screen[data-screen="0"] .tv-today-weather-primary strong{
+    font-size:clamp(13px,1.35vw,19px);
+  }
+  .screen[data-screen="0"] .tv-today-weather-primary,
+  .screen[data-screen="0"] .tv-today-weather-detail,
+  .screen[data-screen="0"] .tv-today-forecast{
+    gap:3px;
+    padding-block:2px!important;
+  }
+  .screen[data-screen="0"] .tv-season-card .card-head,
+  .screen[data-screen="0"] .tv-season-card .tv-season-summary strong{
+    margin-block:0 2px;
+  }
+  .screen[data-screen="0"] .tv-season-card .harvest-glance{
+    gap:1px;
+  }
+  .screen[data-screen="0"] .tv-season-card .estate-line{
+    display:none;
+  }
+  .screen[data-screen="0"] .tv-season-card .harvest-glance>div{
+    padding-block:2px;
+  }
+  .screen[data-screen="0"] .tv-season-card .tv-season-focus{
+    grid-template-columns:max-content minmax(0,1fr);
+  }
+  .screen[data-screen="0"] .tv-season-card .tv-season-focus strong{
+    text-align:left;
+  }
+  .screen[data-screen="0"] .next-decision h3{
+    margin:1px 0 2px;
+  }
+  .screen[data-screen="0"] .next-decision p{
+    margin:1px 0;
+  }
+}

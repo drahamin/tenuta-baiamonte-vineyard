@@ -1,3 +1,8 @@
+## 1.11.196
+
+- Keep the weather forecast, seasonal guidance, and next decision readable on the TV Today page.
+- Restore the TV station fields and support a local GW2000 read for missing readings.
+
 ## 1.11.195
 
 - Fit the newest complete lab sample cards on the TV Intelligence page and show how many fit.
