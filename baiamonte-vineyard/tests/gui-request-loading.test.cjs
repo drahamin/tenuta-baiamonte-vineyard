@@ -137,7 +137,7 @@ test('TV Etna uses the controlling VONA issue date alongside its aviation code',
   const elements=new Map();
   const element=id=>{if(!elements.has(id))elements.set(id,{dataset:{},classList:{add(){},remove(){}},closest(){return{classList:{add(){},remove(){}}}}});return elements.get(id)};
   const context=vm.createContext({$:element,displayTimeZone:'Europe/Rome',esc:String,fmt:String,row:()=>'',replaceTvOverflowList(){}});
-  vm.runInContext(display.slice(display.indexOf('function renderEtnaDisplay(e){'),display.indexOf('\nfunction render(d){')),context);
+  vm.runInContext(display.slice(display.indexOf('function etnaAfterDark('),display.indexOf('\nfunction render(d){')),context);
   context.renderEtnaDisplay({activity:{active:true,label:'Etna aviation code YELLOW',vona_controls:true,since:'2026-10-12T02:03:57Z',source:{issued_at:'2026-11-08T11:44:19Z'}},current_vona:{issued_at:'2026-11-08T11:44:19Z',aviation_colour_code:'YELLOW'}});
   assert.equal(element('tvEtnaState').textContent,'Etna aviation code YELLOW');
   assert.ok(element('tvEtnaDetail').textContent.includes(new Date('2026-11-08T11:44:19Z').toLocaleString([],{timeZone:'Europe/Rome'})));
@@ -149,7 +149,7 @@ test('TV Etna communication fallback uses the controlling notice date',()=>{
   const elements=new Map();
   const element=id=>{if(!elements.has(id))elements.set(id,{dataset:{},classList:{add(){},remove(){}},closest(){return{classList:{add(){},remove(){}}}}});return elements.get(id)};
   const context=vm.createContext({$:element,displayTimeZone:'Europe/Rome',esc:String,fmt:String,row:()=>'',replaceTvOverflowList(){}});
-  vm.runInContext(display.slice(display.indexOf('function renderEtnaDisplay(e){'),display.indexOf('\nfunction render(d){')),context);
+  vm.runInContext(display.slice(display.indexOf('function etnaAfterDark('),display.indexOf('\nfunction render(d){')),context);
   context.renderEtnaDisplay({activity:{active:true,label:'Active volcanic event notice',vona_controls:false,since:'2026-10-12T02:03:57Z',source:{sent_at:'2026-11-03T18:02:02Z'}},current_vona:{issued_at:'2026-10-01T00:00:00Z',aviation_colour_code:'GREEN'},ash_advisory:{current:false,status:'concluded',no_ash_expected_12h:true},seismic_events:[{magnitude:2.1,place:'Etna',time:'2026-11-01T09:00:00Z',depth_km:4}]});
   assert.match(element('tvEtnaMetrics').innerHTML,/GREEN/);
   assert.doesNotMatch(element('tvEtnaMetrics').innerHTML,/No ash expected/);
@@ -160,7 +160,7 @@ test('TV Etna communication fallback uses the controlling notice date',()=>{
 test('TV Cellar review shows guard warnings, missing readings and oldest dates in order',()=>{
   const display=fs.readFileSync(path.join(__dirname,'../app/static/display.js'),'utf8');
   const context=vm.createContext({displayTimeZone:'Europe/Rome',row:(...args)=>JSON.stringify(args)+'\n'});
-  vm.runInContext(display.slice(display.indexOf('function cellarReadingReview('),display.indexOf('function renderEtnaDisplay(')),context);
+  vm.runInContext(display.slice(display.indexOf('function cellarReadingReview('),display.indexOf('function etnaAfterDark(')),context);
   const data=context.cellarReadingReview([
     {name:'Newer vessel',reading_at:'2026-11-28T08:00:00Z'},
     {name:'Older vessel',reading_at:'2026-10-01T08:00:00Z',next_check_at:'2026-10-06T08:00:00Z'},
