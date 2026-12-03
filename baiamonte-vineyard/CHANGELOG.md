@@ -1,3 +1,8 @@
+## 1.11.183
+
+- Keep cadastral boundaries separate from verified registered vine footprints and new vines pending registration. Show coverage for sheet 83 parcels 76, 77, 78, and 93 without guessing missing locations.
+- Display Grenache as Alicante in the register without changing the source records.
+
 ## 1.11.182
 
 - Compact the Today presence card and use its full width for earlier sightings when nobody is currently reported on site.
