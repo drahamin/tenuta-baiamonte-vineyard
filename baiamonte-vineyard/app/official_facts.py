@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from datetime import date
+from math import isfinite
 from typing import Any
 
 from .db import fetch_all, fetch_one
@@ -49,6 +50,47 @@ def _source(row: dict[str, Any]) -> dict[str, Any]:
 
 def _sum(facts: dict[str, Any], keys: tuple[str, ...]) -> float:
     return round(sum(_number(facts.get(key)) or 0 for key in keys), 4)
+
+
+def _planting_polygon(geometry: Any) -> bool:
+    if not isinstance(geometry, dict):
+        return False
+    coords = geometry.get("coordinates")
+    polygons = ([coords] if geometry.get("type") == "Polygon"
+                else coords if geometry.get("type") == "MultiPolygon" else None)
+    if not isinstance(polygons, list) or not polygons:
+        return False
+    for polygon in polygons:
+        if not isinstance(polygon, list) or not polygon:
+            return False
+        for ring in polygon:
+            if not isinstance(ring, list) or len(ring) < 4 or ring[0] != ring[-1]:
+                return False
+            if not all(isinstance(p, list) and len(p) == 2
+                       and all(type(v) in (int, float) and isfinite(v) for v in p)
+                       and -180 <= p[0] <= 180 and -90 <= p[1] <= 90 for p in ring):
+                return False
+            if len({tuple(p) for p in ring[:-1]}) < 3:
+                return False
+            x, y = ring[0]
+            if not sum((a[0]-x)*(b[1]-y)-(b[0]-x)*(a[1]-y) for a, b in zip(ring, ring[1:])):
+                return False
+    return True
+
+
+def _planting_footprints(rows: Any, source: dict[str, Any], allowed: set[str] | None = None) -> list[dict[str, Any]]:
+    """Use explicit reviewed planting polygons, never cadastral or block geometry."""
+    if not isinstance(rows, list):
+        return []
+    return [
+        {"parcel_key": row["parcel_key"], "geometry": row["geometry"],
+         "map_reference": row["map_reference"].strip(), "source": source}
+        for row in rows
+        if isinstance(row, dict) and isinstance(row.get("parcel_key"), str)
+        and (allowed is None or row["parcel_key"] in allowed)
+        and isinstance(row.get("map_reference"), str) and row["map_reference"].strip()
+        and _planting_polygon(row.get("geometry"))
+    ]
 
 
 def authoritative_estate_facts(year: int | None = None) -> dict[str, Any]:
@@ -95,7 +137,7 @@ def authoritative_estate_facts(year: int | None = None) -> dict[str, Any]:
             **row["verified_facts"], "source": _source(row), "authority": "official_declaration",
         }
 
-    parcel_keys = ("parcel_83_76_m2", "parcel_83_77_m2", "parcel_83_93_m2")
+    parcel_keys = ("parcel_83_76_m2", "parcel_83_77_m2", "parcel_83_78_m2", "parcel_83_93_m2")
     variety_keys = ("alicante_m2", "grecanico_m2", "nerello_mascalese_m2")
     parcel_sum = _sum(vineyard, parcel_keys)
     variety_sum = _sum(vineyard, variety_keys)
@@ -123,6 +165,17 @@ def authoritative_estate_facts(year: int | None = None) -> dict[str, Any]:
     if not all(checks.values()):
         warnings.append("One or more official-record consistency checks need administrative review.")
 
+    official_parcels = {f"83/{number}": _number(vineyard.get(f"parcel_83_{number}_m2"))
+                        for number in (76, 77, 93)}
+    # Accept a documented area for 78 when the current register is updated.
+    if "parcel_83_78_m2" in vineyard:
+        official_parcels["83/78"] = _number(vineyard["parcel_83_78_m2"])
+    pending_source = {"evidence_id": "evidence-new-vines-registration", "source_date": pending_row.get("source_date"), "confidence": pending_row.get("confidence"), "notes": pending_row.get("notes")}
+    planting_footprints = {
+        "registered": _planting_footprints(vineyard.get("registered_planting_footprints"), _source(vineyard_document),
+                                          {key for key, area in official_parcels.items() if area is not None and area > 0}),
+        "pending": _planting_footprints(pending.get("pending_planting_footprints"), pending_source),
+    }
     return {
         "as_of_year": selected_year,
         "authority_policy": "Only current verified official documents populate canonical facts. Reference extracts remain visible for reconciliation and never overwrite current facts.",
@@ -143,9 +196,10 @@ def authoritative_estate_facts(year: int | None = None) -> dict[str, Any]:
             "treatment_footprint_ha": working_ha,
             "basis": "The complete current register is authoritative. Any incomplete newer-system extract remains reference-only; pending planting is shown separately until official documentation is updated.",
             "variety_area_m2": {"Alicante": _number(vineyard.get("alicante_m2")), "Grecanico": _number(vineyard.get("grecanico_m2")), "Nerello Mascalese": _number(vineyard.get("nerello_mascalese_m2"))},
-            "parcel_vineyard_area_m2": {"83/76": _number(vineyard.get("parcel_83_76_m2")), "83/77": _number(vineyard.get("parcel_83_77_m2")), "83/93": _number(vineyard.get("parcel_83_93_m2"))},
+            "parcel_vineyard_area_m2": official_parcels,
+            "planting_footprints": planting_footprints,
             "source": _source(vineyard_document) if vineyard_document else None,
-            "pending_source": {"evidence_id": "evidence-new-vines-registration", "source_date": pending_row.get("source_date"), "confidence": pending_row.get("confidence"), "notes": pending_row.get("notes")},
+            "pending_source": pending_source,
         },
         "reference_extracts": {
             "italy_new_system_vineyard_area_m2": _number(new_system.get("reported_vineyard_area_m2")),

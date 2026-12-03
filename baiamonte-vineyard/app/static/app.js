@@ -164,6 +164,27 @@ let estateMapResizeObserver=null;
 let estateMapDataSignature='';
 let estateMapPreferenceWriter=null;
 const estateMapPreferenceKey='baiamonte-estate-map-view-v1';
+const atlasParcelKey=row=>[row.cadastral_sheet,row.parcel_number].map(value=>String(value??'').replace(/\.0$/,'')).join('/');
+const atlasHasParcelOutline=row=>['Polygon','MultiPolygon'].includes(geoObject(row.geometry_geojson)?.type);
+function atlasRegistrationCoverage(atlas,parcels,registered,pending){
+  const coverage=$('atlasRegistrationCoverage');
+  if(!coverage)return;
+  const area=atlas.vineyard_area||{}, official=area.parcel_vineyard_area_m2||{};
+  const m2=value=>Number(value).toLocaleString()+' m²';
+  coverage.innerHTML=['83/76','83/77','83/78','83/93'].map(key=>{
+    const index=parcels.findIndex(row=>atlasParcelKey(row)===key&&String(row.municipality||'').toLowerCase()==='randazzo');
+    const headline=official[key]>0?m2(official[key]):key==='83/78'?'Included by owner · register area not verified':'Register area unavailable';
+    const mapped=registered.some(row=>row.parcel_key===key);
+    const note=mapped?'Registered footprint available':index>=0&&atlasHasParcelOutline(parcels[index])?'Parcel outline saved · vine footprint not mapped':'Vine footprint not mapped';
+    const pendingNote=pending.some(row=>row.parcel_key===key)?'<small>New vines mapped separately</small>':'';
+    return index<0?`<div><span>Parcel ${key}</span><strong>${esc(headline)}</strong><small>${note}</small></div>`:
+      `<div><span><button class="leaflet-parcel-open" type="button" data-atlas-registration-parcel="${index}">Parcel ${key}</button></span><strong>${esc(headline)}</strong><small>${note}</small>${pendingNote}</div>`;
+  }).join('')+`<div><span>New vines · pending registration</span><strong>${area.pending_new_planting_ha==null?'Area unavailable':`${area.pending_area_is_approximate?'About ':''}${m2(Number(area.pending_new_planting_ha)*10000)}`}</strong><small>${pending.length?'Pending footprint available; separate from registered vines':'Planting location not verified'}</small></div>`;
+  coverage.querySelectorAll('[data-atlas-registration-parcel]').forEach(button=>button.onclick=()=>openParcel(Number(button.dataset.atlasRegistrationParcel)));
+  const variety=$('atlasRegisteredVarieties');
+  if(variety)variety.textContent=Object.entries(area.variety_area_m2||{}).filter(([,value])=>value!=null).map(([name,value])=>`${name==='Alicante'?'Grenache (Alicante in the register)':name}: ${m2(value)}`).join(' · ');
+}
+
 function renderEstateMap(){
   const node=$('estateParcelMap'),status=$('estateMapStatus'),atlas=state.atlas||{},estate=atlas.estate||{},parcels=atlas.parcels||[],buildings=atlas.buildings||[],blocks=atlas.blocks||[];
   if(!node)return;
@@ -176,12 +197,15 @@ function renderEstateMap(){
   const configuredLat=numeric(estate.latitude),configuredLon=numeric(estate.longitude);
   const estateCenter=[configuredLat??37.8464,configuredLon??14.9247];
   const parcelCoordinates=row=>numeric(row.center_latitude)!=null&&numeric(row.center_longitude)!=null?[numeric(row.center_latitude),numeric(row.center_longitude)]:geometryCenter(row.geometry_geojson)||mapUrlCoordinates(row.map_url);
-  const boundaryParcels=parcels.filter(row=>geoPoints(row.geometry_geojson).length);
+  const boundaryParcels=parcels.filter(atlasHasParcelOutline);
   const locatedParcels=parcels.filter(row=>parcelCoordinates(row));
   const mappedParcels=parcels.filter(row=>boundaryParcels.includes(row)||locatedParcels.includes(row));
   const unmappedParcels=parcels.filter(row=>!mappedParcels.includes(row));
-  const mappedBlocks=blocks.filter(row=>geoPoints(row.geometry_geojson).length);
-  const registered=row=>Number(row.official_vineyard_area_m2||0)>0||Number(row.official_vineyard_area_ha||0)>0;
+  const footprintSets=atlas.vineyard_area?.planting_footprints||{};
+  const hasParcel=feature=>parcels.some(row=>String(row.municipality||'').toLowerCase()==='randazzo'&&atlasParcelKey(row)===feature.parcel_key);
+  const registeredFootprints=(footprintSets.registered||[]).filter(hasParcel),pendingFootprints=(footprintSets.pending||[]).filter(hasParcel);
+  atlasRegistrationCoverage(atlas,parcels,registeredFootprints,pendingFootprints);
+  const registered=row=>Number(row.official_vineyard_area_m2||0)>0;
   const registeredParcels=parcels.filter(registered);
   const cadastralStatus=zoom=>zoom>=17?'Official cadastral parcels visible':'Zoom to 17+ for official cadastral parcels';
   const savedGeometryStatus=()=>`${boundaryParcels.length}/${parcels.length} official land ${parcels.length===1?'boundary':'boundaries'} saved · ${registeredParcels.length} with registered vineyard area${buildings.length?` · ${buildings.length} building units separate`:''}`;
@@ -239,18 +263,17 @@ function renderEstateMap(){
   }
 
   const landLayer=window.L.featureGroup().addTo(map);
-  const officialParcelStyle={color:'#ffe66b',weight:5,opacity:1,fillColor:'#d4af37',fillOpacity:.34,className:'verified-parcel-path official'};
-  const referenceParcelStyle={color:'#ffd54a',weight:3,opacity:1,fillColor:'#d4af37',fillOpacity:.18,dashArray:'9 6',className:'verified-parcel-path reference'};
+  const referenceParcelStyle={color:'#ffd54a',weight:3,opacity:1,fillOpacity:0,dashArray:'9 6',className:'verified-parcel-path reference'};
   const blockStyle={color:'#9de0b1',weight:3,opacity:1,dashArray:'7 5',fillColor:'#4f7d5b',fillOpacity:.12,className:'verified-block-path'};
   const attachParcel=(layer,row,index)=>{
     const reference=`${row.cadastral_sheet||'—'}/${row.parcel_number||index+1}`,name=`Parcel ${reference}`;
     layer.bindTooltip(esc(name),{permanent:true,direction:'center',className:`atlas-parcel-label${registered(row)?' official':''}`});
-    layer.bindPopup(`<b>${esc(name)}</b><br>${esc(row.municipality||'Baiamonte')} · Sheet ${esc(row.cadastral_sheet||'—')}<br><button class="leaflet-parcel-open" type="button">View parcel details</button>`);
+    layer.bindPopup(`<b>${esc(name)}</b><br>Land boundary · not a vineyard footprint<br>${registered(row)?`Registered area: ${esc(Number(row.official_vineyard_area_m2).toLocaleString())} m²<br>`:''}<button class="leaflet-parcel-open" type="button">View parcel details</button>`);
     layer.on('popupopen',event=>event.popup.getElement()?.querySelector('.leaflet-parcel-open')?.addEventListener('click',()=>openParcel(index),{once:true}));
     layer.addTo(landLayer);
   };
   parcels.forEach((row,index)=>{
-    const geometry=geoObject(row.geometry_geojson),coordinate=parcelCoordinates(row),lat=coordinate?.[0],lon=coordinate?.[1],parcelStyle=registered(row)?officialParcelStyle:referenceParcelStyle;
+    const geometry=geoObject(row.geometry_geojson),coordinate=parcelCoordinates(row),lat=coordinate?.[0],lon=coordinate?.[1],parcelStyle=referenceParcelStyle;
     if(geometry){
       window.L.geoJSON(geometry,{pane:'verifiedLandPane',renderer:verifiedRenderer,style:parcelStyle,pointToLayer:(_feature,latlng)=>window.L.circleMarker(latlng,{...parcelStyle,pane:'verifiedLandPane',renderer:verifiedRenderer,radius:7})}).eachLayer(layer=>attachParcel(layer,row,index));
     }else if(lat!=null&&lon!=null){
@@ -264,6 +287,15 @@ function renderEstateMap(){
       .bindTooltip(esc(row.code||row.name||'Vineyard block'),{direction:'top'}).addTo(landLayer);
   });
 
+  map.createPane('vineFootprintPane').style.zIndex='521';
+  const footprintLayer=(features,label,style)=>{
+    const group=window.L.featureGroup();
+    features.forEach(({parcel_key,geometry,map_reference})=>window.L.geoJSON(geometry,{pane:'vineFootprintPane',style})
+      .bindPopup(`<b>${esc(label)}</b> · Parcel ${esc(parcel_key)}<br>Map source: ${esc(map_reference)}`).addTo(group));
+    return group;
+  };
+  const registeredLayer=footprintLayer(registeredFootprints,'Registered vines',{color:'#ffe66b',weight:3,fillColor:'#ffe66b',fillOpacity:.48});
+  const pendingLayer=footprintLayer(pendingFootprints,'New vines · pending registration',{color:'#7ddff3',weight:3,dashArray:'7 5',fillColor:'#7ddff3',fillOpacity:.32});
   const estateMarker=window.L.circleMarker(estateCenter,{radius:9,color:'#fff',weight:3,fillColor:'#d4af37',fillOpacity:1})
     .bindTooltip('Tenuta Baiamonte',{permanent:true,direction:'top',className:'estate-map-label'});
   const redrawLayer=layer=>{layer?.redraw?.();layer?.eachLayer?.(redrawLayer)};
@@ -272,6 +304,8 @@ function renderEstateMap(){
   const raiseVerifiedLand=()=>landLayer.eachLayer(raiseLayer);
   const fitLand=()=>{map.invalidateSize({pan:false,animate:false});if(landLayer.getLayers().length&&landLayer.getBounds().isValid())map.fitBounds(landLayer.getBounds().pad(.18),{maxZoom:19,animate:false});else map.setView(estateCenter,18);raiseVerifiedLand();redrawVerifiedLand()};
   const overlays={'Place labels':satelliteLabels,'Verified parcels & blocks':landLayer,'Baiamonte':estateMarker};
+  if(registeredFootprints.length)overlays['Registered vine footprints']=registeredLayer;
+  if(pendingFootprints.length)overlays['New vines · pending registration']=pendingLayer;
   if(cadastral)overlays['Official cadastral reference']=cadastral;
   Object.entries(overlays).forEach(([name,layer])=>{
     if(name==='Verified parcels & blocks'||savedView?.overlays?.[name]!==false)layer.addTo(map);
@@ -307,7 +341,7 @@ function renderEstateMap(){
   node.append(toolbar);
   const legend=document.createElement('div');
   legend.className='estate-map-legend';
-  legend.innerHTML=`<span><i class="reference"></i><b>${boundaryParcels.length}/${parcels.length} official land boundaries saved</b></span><span><i class="official"></i>${registeredParcels.length} contain registered vineyard area</span><small>Land parcels are labelled; ${buildings.length} building unit${buildings.length===1?' is':'s are'} kept separate. Brighter gold identifies registered vineyard area.</small>`;
+  legend.innerHTML=`<span><i class="reference"></i><b>Land boundary (outline)</b></span><span><i class="official"></i>Registered vines${registeredFootprints.length?'':' · footprint not mapped'}</span><span><i class="pending" style="border:2px dashed #7ddff3;background:rgba(125,223,243,.32)"></i>New vines · pending registration${pendingFootprints.length?'':' · footprint not mapped'}</span>`;
   node.append(legend);
   refreshEstateMapSize();
   if(!savedView||compactMap)fitLand();
