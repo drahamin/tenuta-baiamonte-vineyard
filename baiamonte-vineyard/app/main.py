@@ -2185,6 +2185,21 @@ def prediction_sources_status() -> dict[str, Any]:
     })
 
 
+ATLAS_IMAGERY_REVIEW_PATH = Path("/homeassistant/baiamonte_private/atlas_imagery_review.json")
+
+
+def load_atlas_imagery_review() -> dict[str, Any]:
+    """Read the separate review snapshot; it is not part of the vineyard register."""
+    try:
+        snapshot = json.loads(ATLAS_IMAGERY_REVIEW_PATH.read_text(encoding="utf-8"))
+        return snapshot if isinstance(snapshot, dict) else {}
+    except FileNotFoundError:
+        return {}  # The optional private snapshot is not part of the public release.
+    except (OSError, ValueError):
+        logger.warning("Atlas imagery review snapshot unavailable", exc_info=True)
+        return {}
+
+
 @app.get("/api/v1/vineyard/atlas", dependencies=[Depends(authorize)])
 def vineyard_atlas() -> dict[str, Any]:
     records = fetch_all(
@@ -2214,6 +2229,7 @@ def vineyard_atlas() -> dict[str, Any]:
         "buildings": buildings,
         "vineyard_area": vineyard_facts,
         "official_facts": facts,
+        "imagery_review": load_atlas_imagery_review(),
         "blocks": fetch_all(
             "SELECT id,code,name,area_ha,geometry_geojson FROM vineyard_blocks WHERE estate_id=%s AND active=1 ORDER BY code",
             (estate_id(),),
