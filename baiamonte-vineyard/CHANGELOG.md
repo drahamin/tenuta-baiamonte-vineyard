@@ -1,3 +1,7 @@
+## 1.11.179
+
+- Show calendar presence for confirmed on-estate parking linked to an active known vehicle. Keep the named presence marker tied to person sightings.
+
 ## 1.11.178
 
 - Resume the last TV page and rotation setting after a reload. Retry temporary display-data failures and prevent repeated reloads for the same release mismatch.

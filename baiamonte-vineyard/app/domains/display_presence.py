@@ -416,8 +416,20 @@ def calendar_presence_days(minute: int) -> dict:
         "GROUP BY camera_entity_id,DATE(detected_at),HOUR(detected_at)",
         params,
     )
+    parking = fetch_all(
+        "SELECT MIN(m.observed_at) observed_at FROM estate_vehicle_movements m "
+        "JOIN estate_known_vehicles k ON k.estate_id=m.estate_id AND k.id=m.known_vehicle_id "
+        "WHERE m.estate_id=%s AND m.observed_at BETWEEN %s AND %s "
+        "AND m.movement_state='parked' AND m.review_status='confirmed' "
+        "AND m.observation_zone NOT IN ('front_gate','rear_gate') "
+        "AND k.active=1 AND k.person_entity IS NOT NULL "
+        "GROUP BY DATE(m.observed_at),HOUR(m.observed_at)",
+        params,
+    )
     days: dict[str, dict[str, bool]] = {}
-    accepted = named + [
+    # Reviewed parking corroborates estate activity. A linked vehicle does not
+    # identify the person who was driving or riding in it.
+    accepted = named + parking + [
         row for row in detections
         if _camera_zone(row["camera_entity_id"], row["camera_name"]) not in {"front_gate", "rear_gate"}
     ]
