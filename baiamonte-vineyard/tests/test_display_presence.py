@@ -152,6 +152,20 @@ def test_presence_keeps_first_vehicle_and_sighting_span_separate_from_gate_times
     assert fallback["name"] == "Vincenzo" and fallback["primary_vehicle"] and fallback["arrived_at"] is None
 
 
+def test_confirmed_parking_times_show_person_once_alongside_later_gate_departure():
+    arrival = {**car("nunzio", 300, "entry"), "confirmed_parking_time": True}
+    parking_exit = {**car("nunzio", 54, "exit"), "confirmed_parking_time": True}
+    gate_exit = car("nunzio", 50, "exit", "rear_gate")
+    for gate in ([], [gate_exit]):
+        [row] = project_presence(NOW, {}, {}, [], [arrival, parking_exit, *gate])
+        assert row["status"] == "earlier_exit"
+        assert row["arrived_at"] is None
+        assert row["parking_arrived_at"] == row["first_seen_at"] == arrival["observed_at"].isoformat()
+        assert row["parking_departed_at"] == parking_exit["observed_at"].isoformat()
+        assert row["departed_at"] == (gate_exit["observed_at"].isoformat() if gate else None)
+    assert project_presence(NOW, {}, {}, [], [car("nunzio", 54, "exit")]) == []
+
+
 def test_calendar_presence_marks_dates_with_named_and_generic_evidence(monkeypatch):
     from app.domains import display_presence
 

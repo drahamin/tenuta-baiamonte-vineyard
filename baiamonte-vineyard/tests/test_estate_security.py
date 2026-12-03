@@ -113,7 +113,7 @@ def test_recognition_prefers_larger_stored_homebase_frame_and_carries_ai_metadat
         "app.intelligence.urllib.request.urlopen", return_value=Response()
     ):
         image, content_type, source = _best_eufy_recognition_image(
-            "token", trigger, fallback_buffer.getvalue(), "image/jpeg",
+            "token", trigger, fallback_buffer.getvalue(), "image/jpeg", strict_event_match=True,
         )
 
     assert Image.open(io.BytesIO(image)).size == (1920, 1080)
@@ -123,6 +123,8 @@ def test_recognition_prefers_larger_stored_homebase_frame_and_carries_ai_metadat
     assert "homebase_ai:vehicle" in trigger["event_types"]
     assert "eufy_source:homebase_pro_aic" in trigger["event_types"]
     assert "image_source:homebase_stored_recording" in trigger["event_types"]
+    assert "timestamp_source:homebase_recording" in trigger["event_types"]
+    assert trigger["detected_at"] == "2026-10-25T08:00:12Z"
 
 
 def test_gate_frame_replacement_rejects_nearby_cameras_and_other_events():
@@ -164,6 +166,36 @@ def test_retained_gate_capture_survives_expired_alert_without_using_stale_images
     assert [(row["camera_entity_id"], row["detected_at"]) for row in rows] == [
         ("camera.rear_gate", "2026-12-03T08:02:00+00:00"),
     ]
+
+
+def test_fast_gate_poll_uses_new_retained_images_once_without_refreshing_other_cameras(monkeypatch):
+    from app import intelligence, process_control
+    from app.domains import camera_routes, security
+
+    camera = {"camera_entity_id": "camera.front_gate", "source_role": "doorbell"}
+    trigger = {"camera_entity_id": "camera.front_gate", "detected_at": "2026-12-03T08:02:00Z"}
+    recording = {"event_id": "clip1"}
+    monkeypatch.setattr(process_control, "process_controls",
+                        lambda: {"paused": False, "processes": {"cameras": {"enabled": True}}})
+    monkeypatch.setattr(security, "home_assistant_token", lambda: "token")
+    monkeypatch.setattr(security, "security_camera_sources", lambda **_: [camera, {"source_role": "parking"}])
+    monkeypatch.setattr(intelligence, "_eufy_evidence_events", lambda **_: [recording])
+    monkeypatch.setattr(camera_routes, "camera_dashboard", lambda: {})
+    monkeypatch.setattr(intelligence, "_retained_gate_event_triggers", lambda *_: [trigger])
+    analyzed = []
+    monkeypatch.setattr(security, "_analyze_security_trigger",
+                        lambda _, source, event: analyzed.append((source, event)) or {"updated": True})
+    def stored(_, sources, *, handled_recordings, **kwargs):
+        assert sources == [camera]
+        assert kwargs["candidate_limit"] == 2
+        return [] if "clip1" in handled_recordings else [(camera, b"frame", "image/jpeg", {"recording_id": "clip1"})]
+    monkeypatch.setattr(security, "_unseen_stored_security_frames", stored)
+    monkeypatch.setattr(security, "_save_analysis",
+                        lambda source, _frame, _type, event: analyzed.append((source, event)) or {"updated": True})
+    seen, handled = {}, set()
+    security._poll_recent_gate_events(seen, handled)
+    security._poll_recent_gate_events(seen, handled)
+    assert analyzed == [(camera, trigger), (camera, {"recording_id": "clip1"})]
 
 
 def test_parking_references_prefer_latest_human_review_and_exclude_conflicting_crops(monkeypatch):

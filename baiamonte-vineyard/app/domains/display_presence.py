@@ -128,6 +128,8 @@ def _presence_rows(now: datetime) -> tuple[list[dict], list[dict], list[dict]]:
     cars = fetch_all(
         "WITH sightings AS (SELECT k.person_entity,k.person_name,k.id AS vehicle_id,k.vehicle_make,k.vehicle_model,"
         "m.observed_at,m.movement_state,m.observation_zone,m.review_status,"
+        "(m.observation_zone='main_parking' AND m.review_status='confirmed' "
+        "AND m.edge_event_types LIKE '%%timestamp_source:owner_confirmed_recording%%') AS confirmed_parking_time,"
         "ROW_NUMBER() OVER (PARTITION BY k.id,m.movement_state,m.review_status,(m.observed_at >= %s) "
         "ORDER BY m.observed_at) AS earliest,"
         "ROW_NUMBER() OVER (PARTITION BY k.id,m.movement_state,m.review_status "
@@ -138,12 +140,14 @@ def _presence_rows(now: datetime) -> tuple[list[dict], list[dict], list[dict]]:
         "LEFT JOIN estate_security_cameras c ON c.estate_id=m.estate_id AND c.camera_entity_id=m.camera_entity_id "
         "WHERE m.estate_id=%s AND m.observed_at BETWEEN %s AND %s AND k.person_entity IS NOT NULL "
         "AND (m.movement_state='parked' OR (m.movement_state IN ('entry','exit') "
-        "AND c.source_role IN ('entry_exit','doorbell') AND c.direction_rule<>'none')) "
+        "AND ((c.source_role IN ('entry_exit','doorbell') AND c.direction_rule<>'none') "
+        "OR (m.observation_zone='main_parking' AND m.review_status='confirmed' "
+        "AND m.edge_event_types LIKE '%%timestamp_source:owner_confirmed_recording%%')))) "
         "AND (m.review_status='confirmed' OR "
         "(m.review_status='unreviewed' AND m.movement_state='parked' "
         "AND m.edge_event_types LIKE '%%identity_source:reviewed_vehicle_reference%%'))) "
         "SELECT person_entity,person_name,vehicle_id,vehicle_make,vehicle_model,observed_at,movement_state,"
-        "observation_zone,review_status FROM sightings WHERE earliest=1 OR latest=1 OR recent<=240 "
+        "observation_zone,review_status,confirmed_parking_time FROM sightings WHERE earliest=1 OR latest=1 OR recent<=240 "
         "ORDER BY observed_at DESC,(movement_state='exit') DESC",
         (today, *params),
     )
@@ -244,6 +248,7 @@ def project_presence(now: datetime, profiles: dict, states: dict, people: list[d
     latest_cars = {}
     today_cars = {}
     gate_times: dict[str, dict[str, datetime]] = {}
+    parking_times: dict[str, dict[str, datetime]] = {}
     first_arrival = None
     first_confirmed_parking = None
     for row in cars:
@@ -251,7 +256,9 @@ def project_presence(now: datetime, profiles: dict, states: dict, people: list[d
         if not observed or observed > now:
             continue
         movement, zone = row.get("movement_state"), row.get("observation_zone")
-        if movement in {"entry", "exit"} and zone not in {"front_gate", "rear_gate"}:
+        is_gate = zone in {"front_gate", "rear_gate"}
+        confirmed_parking = bool(row.get("confirmed_parking_time"))
+        if movement in {"entry", "exit"} and not (is_gate or confirmed_parking):
             continue
         key = (row.get("person_entity"), row.get("vehicle_id"))
         rank = (observed, movement == "exit")
@@ -262,9 +269,9 @@ def project_presence(now: datetime, profiles: dict, states: dict, people: list[d
                 first, last = day_spans.get(key[0], (observed, observed))
                 day_spans[key[0]] = (min(first, observed), max(last, observed))
                 if movement in {"entry", "exit"}:
-                    times = gate_times.setdefault(key[0], {})
+                    times = (gate_times if is_gate else parking_times).setdefault(key[0], {})
                     times[movement] = max(observed, times.get(movement, observed))
-                if movement == "entry" and (first_arrival is None or observed < first_arrival[0]):
+                if movement == "entry" and is_gate and (first_arrival is None or observed < first_arrival[0]):
                     first_arrival = (observed, key)
                 if movement == "parked" and (first_confirmed_parking is None or observed < first_confirmed_parking[0]):
                     first_confirmed_parking = (observed, key)
@@ -275,7 +282,7 @@ def project_presence(now: datetime, profiles: dict, states: dict, people: list[d
     active_cars = {}
     for (entity, _), ((observed, _exit), row) in latest_cars.items():
         movement = row["movement_state"]
-        limit = GATE_RECENT if movement == "entry" else PARKING_RECENT
+        limit = GATE_RECENT if movement == "entry" and row.get("observation_zone") in {"front_gate", "rear_gate"} else PARKING_RECENT
         prior = active_cars.get(entity)
         if movement != "exit" and now - observed <= limit and (not prior or observed > prior[0]):
             active_cars[entity] = (observed, row)
@@ -335,6 +342,7 @@ def project_presence(now: datetime, profiles: dict, states: dict, people: list[d
             vehicle = " ".join(str(car[1].get(key) or "").strip() for key in ("vehicle_make", "vehicle_model")).strip()[:42]
         eufy = bool(person and person[1].get("source_kind") in {"eufy_edge", "eufy_familiar_person"})
         times = gate_times.get(entity, {})
+        parking = parking_times.get(entity, {})
         span = day_spans.get(entity)
         primary = bool(primary_car and entity == primary_car[1][0])
         rows.append({"name": name, "status": status, "at": observed.isoformat(), "vehicle": vehicle,
@@ -342,6 +350,8 @@ def project_presence(now: datetime, profiles: dict, states: dict, people: list[d
                      "eufy": eufy and status in {"recent_person", "earlier_person"},
                      "arrived_at": times["entry"].isoformat() if "entry" in times else None,
                      "departed_at": times["exit"].isoformat() if "exit" in times else None,
+                     "parking_arrived_at": parking["entry"].isoformat() if "entry" in parking else None,
+                     "parking_departed_at": parking["exit"].isoformat() if "exit" in parking else None,
                      "primary_vehicle": primary,
                      "first_seen_at": span[0].isoformat() if span else None,
                      "last_seen_at": span[1].isoformat() if span else None})

@@ -84,7 +84,7 @@ from .domains.olive_routes import router as olive_router
 from .domains.observation_routes import router as observation_router
 from .domains.register_routes import router as register_router
 from .domains.social_routes import router as social_router
-from .domains.security import router as security_router
+from .domains.security import router as security_router, security_gate_loop
 from .domains.harvest_routes import router as harvest_router
 from .domains.payroll_presence import labor_identity_links as _labor_identity_links
 from .domains.payroll_admin_routes import retired_labor_workers, router as payroll_admin_router
@@ -330,6 +330,7 @@ async def lifespan(_: FastAPI):
         logger.exception("Could not reconcile answered WhatsApp notices during startup")
     tasks = [
         asyncio.create_task(integration_loop()),
+        asyncio.create_task(security_gate_loop()),
         asyncio.create_task(power_continuity_loop()),
         asyncio.create_task(season_rollover_loop(rollover)),
     ]

@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import concurrent.futures
 import hashlib
 import io
 import json
+import logging
 import re
+import threading
 import time as time_module
 import urllib.request
 from datetime import date, datetime, time, timedelta, timezone
@@ -29,6 +32,7 @@ from .worker_vehicle_presence import _camera_zone, _tracked_profiles
 
 
 ROME = ZoneInfo("Europe/Rome")
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/admin/security", tags=["estate security"])
 PARKING_REFERENCE_MAX_AGE = timedelta(days=14)
 GATE_ROLES = {"entry_exit", "doorbell"}
@@ -36,6 +40,8 @@ SOURCE_ROLES = GATE_ROLES | {"parking", "perimeter", "supporting"}
 DIRECTION_RULES = {"none", "front_right_entry", "front_left_entry", "toward_entry", "away_entry"}
 MOVEMENTS = {"entry", "exit", "parked", "passing", "unknown"}
 SUBJECT_CATEGORIES = {"staff", "contractor", "visitor", "delivery", "service", "unknown", "other"}
+_frame_lock = threading.Lock()
+_frames_in_flight: set[tuple[str, str]] = set()
 
 
 def security_camera_sources(*, enabled_only: bool = False) -> list[dict[str, Any]]:
@@ -232,7 +238,9 @@ def _save_eufy_person_recordings(records: list[dict[str, Any]]) -> int:
 
 def _unseen_stored_security_frames(
     token: str, sources: list[dict[str, Any]], *, limit: int = 4, diagnostics: dict[str, Any] | None = None,
-    events: list[dict[str, Any]] | None = None,
+    events: list[dict[str, Any]] | None = None, max_age: timedelta = timedelta(days=2),
+    request_timeout: int = 45, candidate_limit: int = 12,
+    handled_recordings: set[str] | None = None,
 ) -> list[tuple[dict[str, Any], bytes, str, dict[str, Any]]]:
     """Load recent saved Eufy frames that the periodic sensor poll could miss."""
     from ..intelligence import _eufy_evidence_events
@@ -250,6 +258,9 @@ def _unseen_stored_security_frames(
     candidates: list[tuple[datetime, dict[str, Any], dict[str, Any]]] = []
     gate_events = []
     for event in events:
+        recording_id = str(event.get("event_id") or "")
+        if handled_recordings is not None and recording_id and recording_id in handled_recordings:
+            continue
         source = _stored_event_source(event, sources)
         media_path = str(event.get("recognition_image_url") or "")
         if not source:
@@ -261,7 +272,7 @@ def _unseen_stored_security_frames(
             observed_at = observed_at.astimezone(timezone.utc)
         except (TypeError, ValueError):
             continue
-        if observed_at < now - timedelta(days=2) or observed_at > now + timedelta(minutes=5):
+        if observed_at < now - max_age or observed_at > now + timedelta(minutes=5):
             continue
         if source["source_role"] in GATE_ROLES and observed_at.astimezone(ROME).date() == now.astimezone(ROME).date():
             gate_events.append({
@@ -276,24 +287,43 @@ def _unseen_stored_security_frames(
         diagnostics["eligible_gate_frames"] = sum(source["source_role"] in GATE_ROLES for _, source, _ in candidates)
     frames: list[tuple[dict[str, Any], bytes, str, dict[str, Any]]] = []
     ordered = sorted(candidates, key=lambda item: (item[1]["source_role"] in GATE_ROLES, item[0]), reverse=True)
-    for observed_at, source, event in ordered[:12]:
-        request = urllib.request.Request(
-            "http://supervisor/core" + str(event["recognition_image_url"]),
-            headers={"Authorization": f"Bearer {token}", "Accept": "image/jpeg,image/png,image/webp"},
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=45) as response:
-                image = response.read(12 * 1024 * 1024)
-                content_type = str(response.headers.get_content_type() or "image/jpeg")
-            if not image or not content_type.startswith("image/"):
+    for observed_at, source, event in ordered[:candidate_limit]:
+        image = b""
+        failure = None
+        for path in (event.get("recognition_image_url"), event.get("thumbnail_url")):
+            if not isinstance(path, str) or not path.startswith("/api/baiamonte_eufy/evidence/"):
                 continue
-        except Exception:
+            request = urllib.request.Request(
+                "http://supervisor/core" + path,
+                headers={"Authorization": f"Bearer {token}", "Accept": "image/jpeg,image/png,image/webp"},
+            )
+            try:
+                with urllib.request.urlopen(request, timeout=request_timeout) as response:
+                    image = response.read(12 * 1024 * 1024)
+                    content_type = str(response.headers.get_content_type() or "image/jpeg")
+                if image and content_type.startswith("image/"):
+                    break
+                failure = "invalid_image"
+            except urllib.error.HTTPError as error:
+                failure = f"http_{error.code}"
+                if error.code in {401, 403}:
+                    break
+            except (OSError, ValueError) as error:
+                failure = type(error).__name__
+        else:
+            image = b""
+        if failure and diagnostics is not None:
+            counts = diagnostics.setdefault("frame_fetch_errors", {})
+            counts[failure] = counts.get(failure, 0) + 1
+        if failure in {"http_401", "http_403"} or not image:
             continue
         digest = hashlib.sha256(image).hexdigest()
         if fetch_one(
             "SELECT id FROM estate_vehicle_frame_checks WHERE estate_id=%s AND camera_entity_id=%s AND frame_sha256=%s LIMIT 1",
             (estate_id(), str(source["camera_entity_id"]), digest),
         ):
+            if handled_recordings is not None and event.get("event_id"):
+                handled_recordings.add(str(event["event_id"]))
             continue
         ai = event.get("ai") if isinstance(event.get("ai"), dict) else {}
         categories = list(dict.fromkeys([
@@ -306,9 +336,11 @@ def _unseen_stored_security_frames(
             "event_types": [
                 *(f"homebase_ai:{value}" for value in categories if value),
                 "image_source:homebase_stored_recording",
+                "timestamp_source:homebase_recording",
             ],
             "homebase_ai_categories": categories,
             "recognition_image_source": "homebase_stored_recording",
+            "recording_id": str(event.get("event_id") or ""),
         }
         frames.append((source, image, content_type, trigger))
         if len(frames) >= max(1, min(int(limit), 8)):
@@ -970,6 +1002,23 @@ def _save_analysis(
 ) -> dict[str, Any]:
     digest = hashlib.sha256(image).hexdigest()
     camera = str(source["camera_entity_id"])
+    key = (camera, digest)
+    with _frame_lock:
+        if key in _frames_in_flight:
+            return {"updated": False, "camera": camera, "reason": "Frame analysis in progress"}
+        _frames_in_flight.add(key)
+    try:
+        return _save_vehicle_frame(source, image, content_type, trigger, digest)
+    finally:
+        with _frame_lock:
+            _frames_in_flight.discard(key)
+
+
+def _save_vehicle_frame(
+    source: dict[str, Any], image: bytes, content_type: str, trigger: dict[str, Any] | None,
+    digest: str,
+) -> dict[str, Any]:
+    camera = str(source["camera_entity_id"])
     duplicate = fetch_one(
         "SELECT id,vehicle_visible,movement_count FROM estate_vehicle_frame_checks WHERE estate_id=%s AND camera_entity_id=%s AND frame_sha256=%s LIMIT 1",
         (estate_id(), camera, digest),
@@ -1091,6 +1140,20 @@ def _save_analysis(
                 person_entity = str(known_vehicle["person_entity"])
                 person = candidates.get(person_entity) or {"name": known_vehicle.get("person_name")}
             confidence_pct = _percent(row.get("confidence"))
+            event_types = list((trigger or {}).get("event_types") or [])
+            if (
+                known_vehicle_id and movement in {"entry", "exit"} and source.get("source_role") in GATE_ROLES
+                and {"timestamp_source:homebase_recording", "retained_gate_event"}.intersection(event_types)
+            ):
+                cursor.execute(
+                    "SELECT id FROM estate_vehicle_movements WHERE estate_id=%s AND camera_entity_id=%s "
+                    "AND known_vehicle_id=%s AND movement_state=%s AND review_status='confirmed' "
+                    "AND observed_at BETWEEN %s AND %s LIMIT 1",
+                    (estate_id(), camera, known_vehicle_id, movement,
+                     observed_at - timedelta(seconds=20), observed_at + timedelta(seconds=20)),
+                )
+                if cursor.fetchone():
+                    continue
             review_status = (
                 _review_status_for_finding(known_vehicle, movement, confidence_pct)
                 if row.get("_exact_plate_identity") else "unreviewed"
@@ -1154,7 +1217,6 @@ def _save_analysis(
                     )
                     plate_updates += int(cursor.rowcount > 0)
                 continue
-            event_types = list((trigger or {}).get("event_types") or [])
             if row.get("_reviewed_vehicle_reference"):
                 event_types.append("identity_source:reviewed_vehicle_reference")
             if row.get("_parking_crop_repeat"):
@@ -1277,6 +1339,73 @@ def _next_gate_camera(sources: list[dict[str, Any]]) -> dict[str, Any] | None:
     return min(gates, key=lambda source: latest_attempt.get(str(source["camera_entity_id"])) or datetime.min)
 
 
+def _analyze_security_trigger(token: str, source: dict[str, Any], trigger: dict[str, Any]) -> dict[str, Any]:
+    from ..intelligence import _best_eufy_recognition_image, _home_assistant_image
+
+    camera = str(source["camera_entity_id"])
+    event = dict(trigger)
+    try:
+        image, content_type = _home_assistant_image(token, str(event["event_image_entity_id"]), image_entity=True, timeout=10)
+        image, content_type, image_source = _best_eufy_recognition_image(
+            token, event, image, content_type, strict_event_match=source["source_role"] in GATE_ROLES,
+        )
+        event["recognition_image_source"] = image_source
+        return _save_analysis(source, image, content_type, event)
+    except Exception as error:
+        return {"updated": False, "camera": camera, "reason": f"Event image unavailable: {type(error).__name__}"}
+
+
+def _poll_recent_gate_events(seen: dict[str, str], handled_recordings: set[str]) -> None:
+    from ..intelligence import _eufy_evidence_events, _retained_gate_event_triggers
+    from ..process_control import process_controls
+    from .camera_routes import camera_dashboard
+
+    controls = process_controls()
+    token = home_assistant_token()
+    if controls["paused"] or not controls["processes"]["cameras"]["enabled"] or not token:
+        return
+    gates = {str(source["camera_entity_id"]): source for source in security_camera_sources(enabled_only=True)
+             if source["source_role"] in GATE_ROLES}
+    if not gates:
+        return
+    # Warm the recording index without waiting on a remote provider.
+    stored = _eufy_evidence_events(wait=False)
+    handled_recordings.intersection_update(str(event.get("event_id") or "") for event in stored)
+    try:
+        dashboard = camera_dashboard()
+    except HTTPException:
+        dashboard = {}
+    triggers = _retained_gate_event_triggers(dashboard, set(gates), datetime.now(timezone.utc))
+    for trigger in triggers:
+        camera, captured = str(trigger["camera_entity_id"]), str(trigger["detected_at"])
+        if seen.get(camera) == captured:
+            continue
+        result = _analyze_security_trigger(token, gates[camera], trigger)
+        if result.get("updated") or result.get("screened") or result.get("duplicate"):
+            seen[camera] = captured
+    for source, image, content_type, trigger in _unseen_stored_security_frames(
+        token, list(gates.values()), limit=2, events=stored, max_age=timedelta(minutes=12),
+        request_timeout=8, candidate_limit=2, handled_recordings=handled_recordings,
+    ):
+        result = _save_analysis(source, image, content_type, trigger)
+        if trigger["recording_id"] and (result.get("updated") or result.get("screened") or result.get("duplicate")):
+            handled_recordings.add(trigger["recording_id"])
+
+
+async def security_gate_loop() -> None:
+    """Check retained gate images independently of slower estate refreshes."""
+    seen: dict[str, str] = {}
+    handled_recordings: set[str] = set()
+    while True:
+        await asyncio.sleep(30)
+        try:
+            await asyncio.to_thread(_poll_recent_gate_events, seen, handled_recordings)
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            logger.warning("Gate event check failed: %s", type(error).__name__)
+
+
 def refresh_estate_vehicle_security(
     *, event_triggers: list[dict[str, Any]] | None = None, force: bool = False,
     all_recurring: bool = False,
@@ -1290,8 +1419,6 @@ def refresh_estate_vehicle_security(
     token = home_assistant_token()
     if not token:
         return {"configured": True, "updated": False, "reason": "Home Assistant image access is unavailable"}
-    from ..intelligence import _best_eufy_recognition_image, _home_assistant_image
-
     homebase = {}
     results = []
     gate_covered = False
@@ -1301,18 +1428,10 @@ def refresh_estate_vehicle_security(
 
     for trigger in sorted(triggers, key=trigger_priority, reverse=True)[:4]:
         source = by_entity[str(trigger["camera_entity_id"])]
-        try:
-            image, content_type = _home_assistant_image(token, str(trigger["event_image_entity_id"]), image_entity=True)
-            image, content_type, image_source = _best_eufy_recognition_image(
-                token, trigger, image, content_type, strict_event_match=source["source_role"] in GATE_ROLES,
-            )
-            trigger = {**trigger, "recognition_image_source": image_source}
-            result = _save_analysis(source, image, content_type, trigger)
-            results.append(result)
-            if source["source_role"] in GATE_ROLES:
-                gate_covered |= bool(result.get("updated") or result.get("screened") or result.get("duplicate"))
-        except Exception as error:
-            results.append({"updated": False, "camera": source["camera_entity_id"], "reason": f"Event image unavailable: {type(error).__name__}"})
+        result = _analyze_security_trigger(token, source, trigger)
+        results.append(result)
+        if source["source_role"] in GATE_ROLES:
+            gate_covered |= bool(result.get("updated") or result.get("screened") or result.get("duplicate"))
 
     # A single shared index read supplies identity and retained-frame selection.
     # Handle current trigger images first; a slow Pro query cannot delay those.
@@ -1589,8 +1708,10 @@ def security_dashboard(response: Response, day: date | None = None) -> dict[str,
         if isinstance(observed, datetime):
             row["observed_at"] = observed.replace(tzinfo=timezone.utc).astimezone(ROME)
     review_groups = _security_review_groups(rows)
-    entries = sum(row.get("movement_state") == "entry" and row.get("review_status") != "rejected" for row in rows)
-    exits = sum(row.get("movement_state") == "exit" and row.get("review_status") != "rejected" for row in rows)
+    gate_rows = [row for row in rows if row.get("observation_zone") in {"front_gate", "rear_gate"}
+                 and row.get("review_status") != "rejected"]
+    entries = sum(row.get("movement_state") == "entry" for row in gate_rows)
+    exits = sum(row.get("movement_state") == "exit" for row in gate_rows)
     known = _known_vehicle_candidates()
     cameras = security_camera_sources()
     camera_catalog = _camera_catalog()
