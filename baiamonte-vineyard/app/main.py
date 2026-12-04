@@ -634,11 +634,12 @@ def state_timestamp(item: dict[str, Any]) -> str | None:
 
 
 def _admin_people_directory(people_specs, labor_ha_states, camera_identity_entities, retired_worker_registry):
-    from .domains.display_presence import _configured_phone_trackers, _confirmed_gps_zone, admin_visit_zones
+    from .domains.display_presence import _configured_phone_trackers, _confirmed_gps_zone, admin_named_location, admin_visit_zones
 
     people_directory = []
     gps_links = _configured_phone_trackers("presence_gps_phone_trackers", set())
-    zones = admin_visit_zones(cached_home_assistant_directory()["states"])
+    directory_states = cached_home_assistant_directory()["states"]
+    zones = admin_visit_zones(directory_states)
     checked_at = datetime.now(timezone.utc)
     for spec in people_specs:
         person_item = labor_ha_states.get(spec["person_entity"]) or {}
@@ -706,6 +707,11 @@ def _admin_people_directory(people_specs, labor_ha_states, camera_identity_entit
                 checked_at, labor_ha_states.get(gps_links.get(spec["person_entity"])) or {}, zones,
             ),
             "gps_visit_time_enabled": spec["person_entity"] in gps_links,
+            "named_location": admin_named_location(
+                checked_at, spec["person_entity"],
+                (source_state or {}) if location_item is person_item else location_item,
+                directory_states,
+            ),
             "location": location_item.get("state") or person_item.get("state") or "unknown",
             "last_updated": state_timestamp(location_item or person_item),
             "latitude": latitude if location_fresh else None,

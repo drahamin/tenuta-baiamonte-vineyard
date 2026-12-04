@@ -1,3 +1,7 @@
+## 1.11.203
+
+- Show linked private places in Admin People with a last-known label for older GPS fixes.
+
 ## 1.11.202
 
 - Check a linked phone’s estate presence from a recent gate review, requesting a fresh fix only when needed.
