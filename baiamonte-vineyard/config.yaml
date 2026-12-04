@@ -1,5 +1,5 @@
 name: Baiamonte Vineyard
-version: "1.11.200"
+version: "1.11.201"
 slug: baiamonte_vineyard
 description: Vineyard, harvest, enology, weather, and reporting for Tenuta Baiamonte
 url: https://github.com/drahamin/tenuta-baiamonte-vineyard
@@ -117,6 +117,7 @@ options:
   tv_time_zone: "Europe/Rome"
   presence_quiet_departure_people: ""
   presence_wifi_phone_trackers: ""
+  presence_gps_phone_trackers: ""
   tv_cycle_seconds: 25
   tv_refresh_seconds: 120
   tv_camera_entities: "camera.gate_doorbell_2,camera.front_gate,camera.front_yard,camera.vineyard_north,camera.top_vineyard_360,camera.west_etna_view"
@@ -333,6 +334,7 @@ schema:
   tv_time_zone: str
   presence_quiet_departure_people: str
   presence_wifi_phone_trackers: str
+  presence_gps_phone_trackers: str
   tv_cycle_seconds: int(10,300)
   tv_refresh_seconds: int(30,1800)
   tv_camera_entities: str

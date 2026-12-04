@@ -1,3 +1,7 @@
+## 1.11.201
+
+- Confirm on-site presence from fresh, accurate GPS fixes that fit inside the configured estate boundary.
+
 ## 1.11.200
 
 - Use a configured gate exit and quiet period to show likely departures, with fresh linked Wi-Fi phone evidence shown separately.

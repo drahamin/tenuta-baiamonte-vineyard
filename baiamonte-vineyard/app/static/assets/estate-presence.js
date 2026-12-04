@@ -7,8 +7,12 @@ function estatePresenceMarkup(payload,prefix){
     const initials=String(person.name||'').split(/\s+/).slice(0,2).map(word=>word.charAt(0)).join('').toUpperCase();
     const avatar=/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(person.avatar||'')
       ? `<img src="${person.avatar}" alt="" width="96" height="96">`:'';
-    const time=Date.parse(person.at),wifiConnected=Date.parse(person.wifi_connected_at);
-    const label=Number.isFinite(wifiConnected)?`Baiamonte Wi-Fi · connected ${timeFormat.format(wifiConnected)}`:person.eufy?'Eufy sighting':(labels[person.status]??'Seen');
+    const time=Date.parse(person.at),wifiConnected=Date.parse(person.wifi_connected_at),gpsConfirmed=Date.parse(person.gps_confirmed_at);
+    const phoneEvidence=[
+      Number.isFinite(wifiConnected)?`Baiamonte Wi-Fi ${timeFormat.format(wifiConnected)}`:'',
+      Number.isFinite(gpsConfirmed)?`GPS confirmed ${timeFormat.format(gpsConfirmed)}`:'',
+    ].filter(Boolean).join(' · ');
+    const label=phoneEvidence||(person.eufy?'Eufy sighting':(labels[person.status]??'Seen'));
     const sightings=Number(person.eufy_sightings)||0;
     const count=sightings>0?`<span class="${prefix}-presence-count" title="${sightings} Eufy sightings today">${sightings}</span>`:'';
     const arrival=Date.parse(person.arrived_at),departure=Date.parse(person.departed_at);
