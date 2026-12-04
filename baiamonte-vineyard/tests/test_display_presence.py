@@ -354,3 +354,29 @@ def test_site_durations_count_only_adjacent_fixes_in_the_same_zone():
     [single, _] = _zone_visit_summary([gps(5, 40)], zones, NOW)
     assert single["observed_seconds"] == 0
     assert single["current"]
+
+
+def test_admin_named_locations_are_person_scoped_and_distinguish_last_known(monkeypatch):
+    from app.domains import display_presence
+
+    monkeypatch.setattr(display_presence, "runtime_option", lambda key, default: (
+        "person.example=zone.example_home,person.example=zone.example_work,person.other=zone.example_work"
+    ))
+    now = datetime(2026, 11, 24, 9, tzinfo=timezone.utc)
+    work = {"latitude": 42.0, "longitude": 12.0, "radius": 100, "friendly_name": "Example office"}
+    snapshot = {
+        "zone.example_home": {"attributes": {**work, "latitude": 43.0, "friendly_name": "Example home"}},
+        "zone.example_work": {"attributes": work},
+    }
+    fix = {"state": "not_home", "last_updated": now.isoformat(), "attributes": {
+        "latitude": 42.0, "longitude": 12.0, "gps_accuracy": 10, "source_type": "gps",
+    }}
+    assert display_presence.admin_named_location(now, "person.example", fix, snapshot) == {
+        "name": "Example office", "recent": True,
+    }
+    assert display_presence.admin_named_location(now, "person.unlinked", fix, snapshot) is None
+    later = now + timedelta(minutes=25)
+    assert display_presence.admin_named_location(later, "person.example", fix, snapshot) == {
+        "name": "Example office", "recent": False,
+    }
+    assert display_presence.admin_named_location(now + timedelta(hours=3), "person.example", fix, snapshot) is None

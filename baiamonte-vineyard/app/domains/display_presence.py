@@ -542,6 +542,26 @@ def _confirmed_gps_zone(at: datetime, tracker: dict, zones: dict[str, dict]) -> 
                  if (result := _gps_position(at, tracker, zone)) and result[0] == "on_site"), None)
 
 
+def admin_named_location(now: datetime, person: str, fix: dict, snapshot: dict) -> dict | None:
+    """Resolve private places only for the person explicitly linked to each zone."""
+    observed = _utc(fix.get("last_updated") or fix.get("last_reported"))
+    if not observed or not timedelta(0) <= now - observed <= timedelta(hours=2):
+        return None
+    zones = {}
+    for link in str(runtime_option("admin_people_location_zones", "")).split(","):
+        owner, _, entity = link.strip().partition("=")
+        if owner != person or not re.fullmatch(r"zone\.[a-z0-9_]+", entity) or entity == "zone.home":
+            continue
+        attrs = (snapshot.get(entity) or {}).get("attributes") or {}
+        label = str(attrs.get("friendly_name") or "").strip()
+        if label:
+            zones[label] = attrs
+    label = _confirmed_gps_zone(observed, fix, zones)
+    if label:
+        return {"name": label, "recent": now - observed <= GPS_RECENT}
+    return None
+
+
 def _zone_visit_summary(fixes: list[dict], zones: dict[str, dict], now: datetime) -> list[dict]:
     rows = {label: {"name": label, "observed_seconds": 0, "fixes": 0,
                     "first_fix_at": None, "last_fix_at": None, "current": False} for label in zones}

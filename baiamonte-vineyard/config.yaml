@@ -1,5 +1,5 @@
 name: Baiamonte Vineyard
-version: "1.11.202"
+version: "1.11.203"
 slug: baiamonte_vineyard
 description: Vineyard, harvest, enology, weather, and reporting for Tenuta Baiamonte
 url: https://github.com/drahamin/tenuta-baiamonte-vineyard
@@ -119,6 +119,7 @@ options:
   presence_wifi_phone_trackers: ""
   presence_wifi_ssid_sensors: ""
   presence_wifi_network_names: ""
+  admin_people_location_zones: ""
   presence_gps_phone_trackers: ""
   presence_gps_notify_entities: ""
   tv_cycle_seconds: 25
@@ -339,6 +340,7 @@ schema:
   presence_wifi_phone_trackers: str
   presence_wifi_ssid_sensors: str
   presence_wifi_network_names: str
+  admin_people_location_zones: str
   presence_gps_phone_trackers: str
   presence_gps_notify_entities: str
   tv_cycle_seconds: int(10,300)
