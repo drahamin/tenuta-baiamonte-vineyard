@@ -1,3 +1,8 @@
+## 1.11.205
+
+- Add Admin Analytics with live, read-only Google Analytics and Search Console reports.
+- Put top countries and cities on the overview and add country, region and city detail under Audience.
+
 ## 1.11.204
 
 - Request an on-demand location fix from a verified linked phone in Admin People.
