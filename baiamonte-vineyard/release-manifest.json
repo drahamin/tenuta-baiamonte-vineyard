@@ -1,8 +1,8 @@
 {
   "manifest_schema": 1,
-  "release_id": "baiamonte-admin-named-places-1.11.203",
-  "release_version": "1.11.203",
-  "reviewed_base_commit": "4f4259d69ea1b721f5fdd9a0d66990e6ac514401",
+  "release_id": "baiamonte-people-update-location-1.11.204",
+  "release_version": "1.11.204",
+  "reviewed_base_commit": "d02628ee1c60366665c0fc48ac0053bb44b77d95",
   "expected_entrypoint": [
     "python3",
     "/entrypoint.py"
@@ -30,7 +30,7 @@
     "app/domains/cellar_routes.py": "f0911b3c6a2eee85f60bf8e140821240bc6eea61a75b263fc12dba296df286c8",
     "app/display_gateway.py": "2bb19175a820242bc99d348bc14083f02f850d435681d5cda211795cfe00d7a4",
     "app/intelligence.py": "0448b94b814ec46669548576b90f9802686fe25f9b94d7d955e6e41b87f14897",
-    "app/main.py": "f0c492ec4b9515f8b072ee0a4f58615931aab12a4e9a1b68a6800945b67cc8df",
+    "app/main.py": "c27ea1eea4f96b2869436405c64e7a2148be0f6187d93dd918aa10433cf7a9f2",
     "app/fattureincloud.py": "aad92fd175252c2fb48a6630118dd58aa757c269fc15dc6786637ccad4708be5",
     "app/domains/finance_source_routes.py": "3c767d11a7d659c02be18acba8bf11291db03f3edcf9cbe3b067ed28ccd903db",
     "app/domains/payroll.py": "c04fa42f4b0342f6cf19ca4db099467889e69a113ea07ec2a122f9ea03cd38e8",
@@ -55,9 +55,9 @@
     "db/migrations/232_mobile_intake_source_drafts.sql": "1fac17fcfd633432de592062dc7cc998db85767175aaf965257b3f2385e8ec26",
     "db/migrations/233_mobile_intake_result_upgrade.sql": "dff48185a6e3534f8d6d9f58ddbe058783982fda0a85d6970cbdd7a074ec87e5",
     "db/migrations/234_direct_mobile_sessions.sql": "c6520b208fff4a7fe0c8067fd1287ae5ee53e7bb9b89b6ff424dbb4747657cd6",
-    "config.yaml": "4ba4b47fec3ea85be3f2580458d450b595196029ef71080f04f40feb51296dcb",
+    "config.yaml": "71044cde7323c8cbf4e9b93ddd4c60912cb4d3b49789a903ab26df679aa87c06",
     "Dockerfile": "96cdf45df8764d463a3586a9ae381bf1240e91a09429a4c51e9e54b3b11edac2",
-    "CHANGELOG.md": "fcb64f11c0ad159d2d721143d7263767a8b38c775012a9fc603802a1cc87e09c",
+    "CHANGELOG.md": "adea9c79e3b7896fdfc95eedbf131115acbdce2240a1e5798d3d5ef6c8a20024",
     "app/domains/enology_process.py": "393c647bde64716ad03394c3415ffa6e1f867aca9dff4b43d292b350d0e141b9",
     "app/domains/laffort_catalog.py": "e78ab698ae9be6c2b1150128b4a5cacf98618fdc9b4ba3dcc24cd81aabb252fc",
     "app/static/assets/enology-process.js": "ba0089c19c984d5e584ee118fc5601611eb2321bd0d5f3b423c126a2a7a959b7",
@@ -76,7 +76,7 @@
     "app/remote_static/remote-read.js": "9ebb7321fc1b621ad04618f7c9cb69714fbf38df3b13d249916166ff34d77cda",
     "app/remote_static/remote-read.css": "bf2deb1d54f8c87b617530a534814da77e4aa2e80363a10574c38b1a066afaec",
     "app/domains/people_roles.py": "2bfaa0903626627c952d475aa67ae407a9ef77a1500b6529991fa0ad81fa0a8b",
-    "app/domains/security.py": "be8c206eba3bcb1275d5601bc462ab293c28a105a6ee05b72347bb94119732a7",
+    "app/domains/security.py": "3d19440d55c677644d940f6bedb2b42c5f2f081dad5a6b7cc1ebe21a14dab13b",
     "app/domains/mobile_energy_live.py": "a52794f661893e065f72900d7df82f1537cc10f910956ed2f3dd067206d42a1f",
     "app/domains/mobile_energy_projection.py": "aadf65043887188d2181f309898ebcfde96ce2caf6a6a4f45707dbb1da7cca5e",
     "app/domains/mobile_reporting_reads.py": "406d3f77996891bc0523955eb8cdd6923a915e542a4a8c615f83691d633d8d48",
@@ -132,7 +132,7 @@
     "db/migrations/238_enology_snapshot_retention_index.sql": "2a2b9c0d213d918808e8baae51cb8f02830f818bd1b2d0dfb9d8687364f2803c",
     "app/domains/display_presence.py": "f08f2250d403c1c593468365ca5faf62a12816e4625c4ef4ec1c55afa86f2f3f",
     "app/domains/camera_routes.py": "93c941c7cb18abeb7839725c0cb48608f6689dbca68619925601af5f54c1c523",
-    "app/domains/dashboard_routes.py": "a1814419175ca6da3887cf0b94eff66bf26ac29625f923406ce670929aa2abc2",
+    "app/domains/dashboard_routes.py": "fe8c5fc583697f6acdfb9b1f4147b792c2326c90afcf77f685d114c4bc2a96e8",
     "app/static/assets/estate-presence.js": "f2522fbce00da42f93dc8fbce09ef0078eb840ca74550833536eed677f92d615",
     "app/static/assets/today-presence.js": "fb5c1d9cb2179d851e4a99ba8a411ec9b39d17f452cfffbad0a230e7875952fc",
     "app/static/assets/today-presence.css": "445d4025d8d7003486a9353ad0e9b4a65a89a9e3cebcce4251ee2ee91cb5ecd8",
@@ -143,7 +143,7 @@
     "app/static/assets/social-audience.js": "43a89ae9dfe9796181db800cd1e262058e529f4fea7cf9c956b3fc70b31fb53d",
     "app/static/assets/social-audience.css": "ab6926a51cd661537d6104cf012f3cf8d0ed7053b97330d4aae6456f7d7a7c69",
     "app/weather_gateway.py": "4551322eac2e89afb453992af6e3092d6a8e083e5c8b35f17fcfc54649627161",
-    "app/static/assets/people.js": "4b859e64c531fbe193f039c4336427013a608f8170201406e19c6de1facd68a3"
+    "app/static/assets/people.js": "5194283a0cc12c4c7a1391e1c89378cd641f3014f41fef6c83fe28fccaba41a0"
   },
   "migration_dispositions": [
     {

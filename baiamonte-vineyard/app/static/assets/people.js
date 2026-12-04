@@ -10,7 +10,10 @@ function openLaborIdentityLink(person){
   dialog.showModal();
 }
 
-function renderAdminPeopleDirectory(data){const directory=data.people_directory||[],retired=data.retired_people_directory||[],node=$('adminPeopleDirectory'),archive=$('adminRetiredPeopleDirectory'),count=$('adminRetiredPeopleCount');if(!node)return;node.innerHTML=directory.map(person=>{const named=person.named_location,label=person.gps_presence_zone||(named?(named.recent?named.name:`Last known · ${named.name}`):'')||({on_site:'On site',away:'Away',uncertain:'Uncertain'}[person.presence]||'Uncertain'),attrs=person.gps_state?.attributes||person.person_state?.attributes||{},phone=[attrs.device_name,attrs.model,attrs.friendly_name].filter(Boolean).find(value=>value!==person.name),ivr=person.whatsapp_ivr||{},stats=ivr.stats||{},uses=Number(stats.routed_30d||0),saved=Number(stats.completed_30d||0),ivrLabel=ivr.linked?`${String(ivr.assistant||'off').replace(/^./,letter=>letter.toUpperCase())} IVR · ${uses} uses / 30d${saved?` · ${saved} saved`:''}`:'IVR not linked';return`<article class="person-directory-card" data-person-card="${esc(person.key)}"><button type="button" class="person-directory-open" data-person-detail="${esc(person.key)}"><span class="labor-current-status ${esc(person.presence||'uncertain')}"><i></i><b>${esc(label)}</b></span><strong>${esc(person.name)}</strong><small>${esc(person.role||'Team member')}</small><small>${phone?esc(phone)+' · ':''}${person.last_updated?esc(timeLabel(person.last_updated)):'No update received'}</small><span class="person-ivr-summary ${ivr.linked?'linked':'unlinked'}">${esc(ivrLabel)}</span><span class="person-card-action">Person, rights & IVR →</span></button><button type="button" class="secondary person-retire-action" data-retire-person="${esc(person.key)}">Retire</button></article>`}).join('')||'<div class="empty">No active Home Assistant people are configured.</div>';node.querySelectorAll('[data-person-detail]').forEach(button=>button.onclick=()=>openAdminPerson(button.dataset.personDetail));node.querySelectorAll('[data-retire-person]').forEach(button=>button.onclick=async()=>{const person=directory.find(item=>String(item.key)===String(button.dataset.retirePerson));if(!person||!confirm(`Retire ${person.name} from the active team and payroll views? Historical records and account settings will remain unchanged.`))return;const reason=prompt('Optional retirement note','')||'';button.disabled=true;try{await api(`api/v1/admin/labor-workers/${encodeURIComponent(person.key)}/retirement`,{method:'PUT',body:JSON.stringify({worker_name:person.name,retired:true,reason})});toast(`${person.name} moved to the closed archive`);await loadAdminControl()}catch(error){toast(error.message)}finally{button.disabled=false}});if(count)count.textContent=retired.length?`· ${retired.length}`:'';if(archive){archive.innerHTML=retired.length?retired.map(person=>`<article class="person-directory-card archived"><span class="labor-current-status retired"><b>Retired</b>${person.retirement?.retired_at?` · ${esc(String(person.retirement.retired_at).slice(0,10))}`:''}</span><strong>${esc(person.name)}</strong><small>${esc(person.role||'Team member')}</small>${person.retirement?.reason?`<small>${esc(person.retirement.reason)}</small>`:''}<button type="button" data-restore-person="${esc(person.key)}">Restore</button></article>`).join(''):'<div class="empty">No retired people.</div>';archive.querySelectorAll('[data-restore-person]').forEach(button=>button.onclick=async()=>{const person=retired.find(item=>String(item.key)===String(button.dataset.restorePerson));if(!person||!confirm(`Restore ${person.name} to the active team and payroll views?`))return;button.disabled=true;try{await api(`api/v1/admin/labor-workers/${encodeURIComponent(person.key)}/retirement`,{method:'PUT',body:JSON.stringify({worker_name:person.name,retired:false})});toast(`${person.name} restored`);await loadAdminControl()}catch(error){toast(error.message)}finally{button.disabled=false}})}}
+function renderAdminPeopleDirectory(data){const directory=data.people_directory||[],retired=data.retired_people_directory||[],node=$('adminPeopleDirectory'),archive=$('adminRetiredPeopleDirectory'),count=$('adminRetiredPeopleCount');if(!node)return;node.innerHTML=directory.map(person=>{const named=person.named_location,label=person.gps_presence_zone||(named?(named.recent?named.name:`Last known · ${named.name}`):'')||({on_site:'On site',away:'Away',uncertain:'Uncertain'}[person.presence]||'Uncertain'),attrs=person.gps_state?.attributes||person.person_state?.attributes||{},phone=[attrs.device_name,attrs.model,attrs.friendly_name].filter(Boolean).find(value=>value!==person.name),ivr=person.whatsapp_ivr||{},stats=ivr.stats||{},uses=Number(stats.routed_30d||0),saved=Number(stats.completed_30d||0),ivrLabel=ivr.linked?`${String(ivr.assistant||'off').replace(/^./,letter=>letter.toUpperCase())} IVR · ${uses} uses / 30d${saved?` · ${saved} saved`:''}`:'IVR not linked';return`<article class="person-directory-card" data-person-card="${esc(person.key)}"><button type="button" class="person-directory-open" data-person-detail="${esc(person.key)}"><span class="labor-current-status ${esc(person.presence||'uncertain')}"><i></i><b>${esc(label)}</b></span><strong>${esc(person.name)}</strong><small>${esc(person.role||'Team member')}</small><small>${phone?esc(phone)+' · ':''}${person.last_updated?esc(timeLabel(person.last_updated)):'No update received'}</small><span class="person-ivr-summary ${ivr.linked?'linked':'unlinked'}">${esc(ivrLabel)}</span><span class="person-card-action">Person, rights & IVR →</span></button><button type="button" class="secondary person-retire-action" data-retire-person="${esc(person.key)}">Retire</button></article>`}).join('')||'<div class="empty">No active Home Assistant people are configured.</div>';node.querySelectorAll('[data-person-detail]').forEach(button=>button.onclick=()=>openAdminPerson(button.dataset.personDetail));node.querySelectorAll('[data-person-card]').forEach(card=>{
+  const person=directory.find(item=>String(item.key)===card.dataset.personCard);
+  if(person?.phone_location_update_enabled)renderAdminPersonLocationUpdate(card,person);
+});node.querySelectorAll('[data-retire-person]').forEach(button=>button.onclick=async()=>{const person=directory.find(item=>String(item.key)===String(button.dataset.retirePerson));if(!person||!confirm(`Retire ${person.name} from the active team and payroll views? Historical records and account settings will remain unchanged.`))return;const reason=prompt('Optional retirement note','')||'';button.disabled=true;try{await api(`api/v1/admin/labor-workers/${encodeURIComponent(person.key)}/retirement`,{method:'PUT',body:JSON.stringify({worker_name:person.name,retired:true,reason})});toast(`${person.name} moved to the closed archive`);await loadAdminControl()}catch(error){toast(error.message)}finally{button.disabled=false}});if(count)count.textContent=retired.length?`· ${retired.length}`:'';if(archive){archive.innerHTML=retired.length?retired.map(person=>`<article class="person-directory-card archived"><span class="labor-current-status retired"><b>Retired</b>${person.retirement?.retired_at?` · ${esc(String(person.retirement.retired_at).slice(0,10))}`:''}</span><strong>${esc(person.name)}</strong><small>${esc(person.role||'Team member')}</small>${person.retirement?.reason?`<small>${esc(person.retirement.reason)}</small>`:''}<button type="button" data-restore-person="${esc(person.key)}">Restore</button></article>`).join(''):'<div class="empty">No retired people.</div>';archive.querySelectorAll('[data-restore-person]').forEach(button=>button.onclick=async()=>{const person=retired.find(item=>String(item.key)===String(button.dataset.restorePerson));if(!person||!confirm(`Restore ${person.name} to the active team and payroll views?`))return;button.disabled=true;try{await api(`api/v1/admin/labor-workers/${encodeURIComponent(person.key)}/retirement`,{method:'PUT',body:JSON.stringify({worker_name:person.name,retired:false})});toast(`${person.name} restored`);await loadAdminControl()}catch(error){toast(error.message)}finally{button.disabled=false}})}}
 window.renderAdminPeopleDirectory=renderAdminPeopleDirectory;
 
 async function renderAdminPersonLocationMap(person){
@@ -77,6 +80,43 @@ function renderAdminPersonVisitTime(person){
   refresh();
 }
 
+function renderAdminPersonLocationUpdate(host,person,dialog){
+  if(!host||!person.phone_location_update_enabled)return;
+  const controls=document.createElement('div');
+  controls.innerHTML='<button type="button" class="secondary">Update location</button><small role="status"></small>';
+  host.append(controls);
+  const isVisible=()=>controls.isConnected&&(!dialog||dialog.open);
+  const button=controls.querySelector('button'),status=controls.querySelector('[role=status]');
+  button.onclick=async()=>{
+    button.disabled=true;
+    status.textContent='Requesting a phone fix…';
+    const endpoint=`api/v1/admin/people/${encodeURIComponent(person.person_entity)}/location-update`;
+    try{
+      const request=await api(endpoint,{method:'POST'});
+      if(!isVisible())return;
+      if(!request.sent){
+        status.textContent='A request was made within the last 15 minutes.';
+        return;
+      }
+      status.textContent='Waiting for the phone to report…';
+      for(let check=0;check<8;check++){
+        await new Promise(resolve=>setTimeout(resolve,2500));
+        if(!isVisible())return;
+        const result=await api(`${endpoint}?after=${encodeURIComponent(request.after)}`,{cache:'no-store'});
+        if(!result.updated)continue;
+        await loadAdminControl();
+        if(dialog&&isVisible())openAdminPerson(person.key);
+        return;
+      }
+      status.textContent='The phone has not reported a new location yet.';
+    }catch(error){
+      status.textContent=error.message||'The location request failed.';
+    }finally{
+      button.disabled=false;
+    }
+  };
+}
+
 const openAdminPersonWithReliableLocation=openAdminPerson;
 openAdminPerson=function(key){
   openAdminPersonWithReliableLocation(key);
@@ -91,6 +131,7 @@ openAdminPerson=function(key){
     else if(map.open)adminPersonMap?.invalidateSize();
   });
   renderAdminPersonVisitTime(person);
+  renderAdminPersonLocationUpdate($('personDetail')?.querySelector('.person-detail-hero'),person,$('personDialog'));
 };
 
 const openAdminPersonWithFreshness=openAdminPerson;

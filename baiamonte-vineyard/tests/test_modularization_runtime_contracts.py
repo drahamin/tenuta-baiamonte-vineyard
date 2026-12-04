@@ -42,6 +42,8 @@ EXPECTED_EXTRACTED_ROUTES = {
     },
     "dashboard_routes": {
         "GET /api/v1/dashboard", "GET /api/v1/admin/people/{person_entity}/visit-time",
+        "GET /api/v1/admin/people/{person_entity}/location-update",
+        "POST /api/v1/admin/people/{person_entity}/location-update",
         "GET /api/v1/estate-presence", "GET /api/display-data", "GET /api/v1/grapes/dashboard",
         "GET /api/v1/history/overview",
     },

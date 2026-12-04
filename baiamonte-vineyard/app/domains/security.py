@@ -2090,7 +2090,6 @@ def review_phone_presence(movement_id: str, person_entity: str, response: Respon
 
 @router.post("/movements/{movement_id}/phone-presence", dependencies=[Depends(authorize_admin)])
 def request_review_phone_presence(movement_id: str, payload: dict[str, Any], request: Request) -> dict[str, Any]:
-    from ..intelligence import _ha_post
 
     person = str(payload.get("person_entity") or "")
     now = datetime.now(timezone.utc)
@@ -2098,6 +2097,14 @@ def request_review_phone_presence(movement_id: str, payload: dict[str, Any], req
     position = _phone_review_position(tracker, observed, now)
     if position["status"] != "waiting":
         return position
+    request_linked_phone_fix(person, target, request, {"movement_id": movement_id})
+    return {"status": "waiting"}
+
+
+def request_linked_phone_fix(person: str, target: str, request: Request, evidence: dict[str, Any]) -> bool:
+    """Use one audited cooldown for all location requests to the same phone."""
+    from ..intelligence import _ha_post
+
     estate = estate_id()
     with transaction() as (_, cursor):
         cursor.execute("SELECT id FROM estates WHERE id=%s FOR UPDATE", (estate,))
@@ -2108,8 +2115,8 @@ def request_review_phone_presence(movement_id: str, payload: dict[str, Any], req
             (estate, person),
         )
         if cursor.fetchone():
-            return {"status": "waiting"}
-        audit(cursor, "request_phone_presence", "phone_presence", person, {"movement_id": movement_id},
+            return False
+        audit(cursor, "request_phone_presence", "phone_presence", person, evidence,
               request_username(request))
     try:
         result = _ha_post("/services/notify/send_message",
@@ -2118,7 +2125,7 @@ def request_review_phone_presence(movement_id: str, payload: dict[str, Any], req
         raise HTTPException(503, "Home Assistant could not send the phone request.") from None
     if result is None:
         raise HTTPException(503, "Home Assistant could not send the phone request.")
-    return {"status": "waiting"}
+    return True
 
 
 def _confirm_gate_visit(
