@@ -317,3 +317,40 @@ def test_gps_confirms_only_fresh_accurate_fixes_inside_the_estate_boundary():
     assert projected(phone_state="home", accuracy=75) == []
     assert projected(phone_state="home", reported=NOW - timedelta(minutes=21)) == []
     assert projected(radius=18_000) == []
+
+
+def test_wifi_ssid_evidence_requires_the_linked_sensor_and_exact_estate_network():
+    sensor = {"state": "Estate network", "last_reported": NOW,
+              "last_changed": NOW - timedelta(minutes=6)}
+    links = {"person.worker": "sensor.worker_phone_ssid"}
+    networks = frozenset({"Estate network"})
+
+    def projected(value):
+        return project_presence(NOW, {}, {"sensor.worker_phone_ssid": value}, [], [],
+                                wifi_ssid_sensors=links, wifi_network_names=networks)
+
+    [row] = projected(sensor)
+    assert row["status"] == "on_site"
+    assert row["wifi_connected_at"] == sensor["last_changed"].isoformat()
+    assert projected({**sensor, "state": "Other estate network"}) == []
+    assert projected({**sensor, "last_reported": NOW - timedelta(hours=3)}) == []
+
+
+def test_site_durations_count_only_adjacent_fixes_in_the_same_zone():
+    from app.domains.display_presence import _zone_visit_summary
+
+    zones = {"Estate": {"latitude": 40, "longitude": 12, "radius": 100},
+             "Partner site": {"latitude": 41, "longitude": 12, "radius": 75}}
+
+    def gps(minutes, latitude):
+        return {"state": "gps", "last_updated": NOW - timedelta(minutes=minutes),
+                "attributes": {"source_type": "gps", "latitude": latitude, "longitude": 12, "gps_accuracy": 8}}
+
+    fixes = [gps(70, 40), gps(60, 40), gps(35, 40), gps(25, 41),
+             gps(15, 41), gps(10, 42), gps(5, 41)]
+    estate, partner = _zone_visit_summary(fixes, zones, NOW)
+    assert (estate["observed_seconds"], estate["fixes"], estate["current"]) == (600, 3, False)
+    assert (partner["observed_seconds"], partner["fixes"], partner["current"]) == (600, 3, True)
+    [single, _] = _zone_visit_summary([gps(5, 40)], zones, NOW)
+    assert single["observed_seconds"] == 0
+    assert single["current"]

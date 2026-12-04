@@ -13,7 +13,8 @@ import re
 import threading
 from time import monotonic
 from urllib.error import URLError
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.parse import quote, urlencode
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 from zoneinfo import ZoneInfo
 
 from PIL import Image, ImageOps
@@ -302,7 +303,8 @@ def project_presence(
     now: datetime, profiles: dict, states: dict, people: list[dict], cars: list[dict], *,
     site_activity: tuple = (), quiet_departure_people: tuple[str, str] | None = None,
     wifi_phone_trackers: dict[str, str] | None = None, gps_phone_trackers: dict[str, str] | None = None,
-    estate_zone: dict | None = None,
+    estate_zone: dict | None = None, wifi_ssid_sensors: dict[str, str] | None = None,
+    wifi_network_names: frozenset[str] = frozenset(),
 ) -> list[dict]:
     day = now.astimezone(ROME).date()
     latest_people = {}
@@ -391,6 +393,14 @@ def project_presence(
         reported = _utc(tracker.get("last_reported") or tracker.get("last_updated"))
         if reported and timedelta(0) <= now - reported <= LOCATION_RECENT:
             wifi_connections[entity] = (reported, _utc(tracker.get("last_changed")) or reported)
+    for entity, sensor_id in (wifi_ssid_sensors or {}).items():
+        sensor = states.get(sensor_id) or {}
+        if sensor.get("state") not in wifi_network_names:
+            continue
+        reported = _utc(sensor.get("last_reported") or sensor.get("last_updated"))
+        previous = wifi_connections.get(entity)
+        if reported and timedelta(0) <= now - reported <= LOCATION_RECENT and (not previous or reported > previous[0]):
+            wifi_connections[entity] = (reported, _utc(sensor.get("last_changed")) or reported)
     gps_positions = {
         entity: position for entity, tracker_id in (gps_phone_trackers or {}).items()
         if (position := _gps_position(now, states.get(tracker_id) or {}, estate_zone or {}))
@@ -510,14 +520,69 @@ def project_presence(
     return sorted(rows, key=lambda row: (not row["primary_vehicle"], rank[row["status"]], -datetime.fromisoformat(row["at"]).timestamp(), row["name"]))
 
 
-def _configured_phone_trackers(option: str, hidden: set[str]) -> dict[str, str]:
+def _configured_phone_trackers(option: str, hidden: set[str], domain: str = "device_tracker") -> dict[str, str]:
     links = {}
     for link in str(runtime_option(option, "")).split(","):
         entity, _, tracker = link.partition("=")
         if (PERSON_ID.fullmatch(entity) and entity not in hidden
-                and re.fullmatch(r"device_tracker\.[a-z0-9_]+", tracker)):
+                and re.fullmatch(rf"{domain}\.[a-z0-9_]+", tracker)):
             links[entity] = tracker
     return links
+
+
+def admin_visit_zones(snapshot: dict) -> dict[str, dict]:
+    return {
+        label: (snapshot.get(entity) or {}).get("attributes") or {}
+        for label, entity in (("Baiamonte", "zone.home"), ("Cantina Quantico", "zone.cantina_quantico"))
+    }
+
+
+def _confirmed_gps_zone(at: datetime, tracker: dict, zones: dict[str, dict]) -> str | None:
+    return next((label for label, zone in zones.items()
+                 if (result := _gps_position(at, tracker, zone)) and result[0] == "on_site"), None)
+
+
+def _zone_visit_summary(fixes: list[dict], zones: dict[str, dict], now: datetime) -> list[dict]:
+    rows = {label: {"name": label, "observed_seconds": 0, "fixes": 0,
+                    "first_fix_at": None, "last_fix_at": None, "current": False} for label in zones}
+    ordered = sorted(
+        ((at, event) for event in fixes if (at := _utc(event.get("last_updated") or event.get("last_changed")))),
+        key=lambda entry: entry[0],
+    )
+    last_at = None
+    last_zone = None
+    for at, event in ordered:
+        zone = _confirmed_gps_zone(at, {**event, "last_updated": at}, zones) if at <= now else None
+        if zone:
+            row = rows[zone]
+            if zone == last_zone and last_at and at - last_at <= GPS_RECENT:
+                row["observed_seconds"] += int((at - last_at).total_seconds())
+            row["fixes"] += 1
+            row["first_fix_at"] = row["first_fix_at"] or at.isoformat()
+            row["last_fix_at"] = at.isoformat()
+        last_at, last_zone = at, zone
+    if last_at and last_zone and now - last_at <= GPS_RECENT:
+        rows[last_zone]["current"] = True
+    return list(rows.values())
+
+
+@lru_cache(maxsize=64)
+def admin_phone_visit_times(tracker: str, day: date, minute: int) -> dict:
+    now = datetime.fromtimestamp(minute * 60 + 59, timezone.utc)
+    zones = admin_visit_zones(cached_home_assistant_directory()["states"])
+    start = datetime.combine(day, time.min, tzinfo=ROME).astimezone(timezone.utc)
+    end = min(start.astimezone(ROME) + timedelta(days=1), now)
+    token = home_assistant_token()
+    if not token or end < start:
+        raise ValueError("Home Assistant GPS history is unavailable.")
+    query = urlencode({"end_time": end.isoformat(), "filter_entity_id": tracker,
+                       "significant_changes_only": "0", "skip_initial_state": "1"})
+    request = Request("http://supervisor/core/api/history/period/" + quote(start.isoformat(), safe="") + "?" + query,
+                      headers={"Authorization": f"Bearer {token}"})
+    with urlopen(request, timeout=8) as response:
+        result = json.loads(response.read(2 * 1024 * 1024))
+    fixes = result[0] if isinstance(result, list) and result and isinstance(result[0], list) else []
+    return {"day": day.isoformat(), "zones": _zone_visit_summary(fixes, zones, min(end, now) if day == now.astimezone(ROME).date() else now)}
 
 
 def display_presence() -> dict:
@@ -531,8 +596,10 @@ def display_presence() -> dict:
         home_assistant_people()  # Refresh the shared snapshot. An expired fallback cannot count as live.
         blocked = home_assistant_local_only_user_ids()
         snapshot = cached_home_assistant_directory()["states"]
+        wifi_ssid_sensors = _configured_phone_trackers("presence_wifi_ssid_sensors", set(), "sensor")
         states = {entity: item for entity, item in snapshot.items()
-                  if PERSON_ID.fullmatch(entity) or entity.startswith("device_tracker.")}
+                  if PERSON_ID.fullmatch(entity) or entity.startswith("device_tracker.")
+                  or entity in wifi_ssid_sensors.values()}
         hidden = {entity for entity, item in states.items() if (item.get("attributes") or {}).get("user_id") in blocked}
         hidden.update(entity for entity, profile in profiles.items() if profile.get("ha_user_id") in blocked)
         people, cars, camera_events = _presence_rows(now)
@@ -558,7 +625,11 @@ def display_presence() -> dict:
                                 quiet_departure_people=departure_pair,
                                 wifi_phone_trackers=_configured_phone_trackers("presence_wifi_phone_trackers", hidden),
                                 gps_phone_trackers=_configured_phone_trackers("presence_gps_phone_trackers", hidden),
-                                estate_zone=(snapshot.get("zone.home") or {}).get("attributes"))
+                                estate_zone=(snapshot.get("zone.home") or {}).get("attributes"),
+                                wifi_ssid_sensors={entity: sensor for entity, sensor in wifi_ssid_sensors.items()
+                                                   if entity not in hidden},
+                                wifi_network_names=frozenset(name.strip() for name in
+                                    str(runtime_option("presence_wifi_network_names", "")).split(",") if name.strip()))
         groups = {"current": [], "earlier": []}
         counts = {"current": 0, "earlier": 0}
         for row in rows:

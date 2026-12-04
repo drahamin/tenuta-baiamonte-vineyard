@@ -620,16 +620,127 @@ def system_manual_pdf(download: bool = Query(False)):
     return FileResponse(path, media_type="application/pdf", headers={"Content-Disposition": f'{disposition}; filename="Tenuta_Baiamonte_System_Manual.pdf"', "Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff"})
 
 
+def recent_ha_state(item: dict[str, Any], minutes: int) -> bool:
+    try:
+        observed = datetime.fromisoformat(str(item.get("last_updated") or item.get("last_changed") or "").replace("Z", "+00:00"))
+        if observed.tzinfo is None:
+            observed = observed.replace(tzinfo=timezone.utc)
+        return datetime.now(timezone.utc) - observed.astimezone(timezone.utc) <= timedelta(minutes=minutes)
+    except (TypeError, ValueError):
+        return False
+
+def state_timestamp(item: dict[str, Any]) -> str | None:
+    return item.get("last_updated") or item.get("last_changed")
+
+
+def _admin_people_directory(people_specs, labor_ha_states, camera_identity_entities, retired_worker_registry):
+    from .domains.display_presence import _configured_phone_trackers, _confirmed_gps_zone, admin_visit_zones
+
+    people_directory = []
+    gps_links = _configured_phone_trackers("presence_gps_phone_trackers", set())
+    zones = admin_visit_zones(cached_home_assistant_directory()["states"])
+    checked_at = datetime.now(timezone.utc)
+    for spec in people_specs:
+        person_item = labor_ha_states.get(spec["person_entity"]) or {}
+        person_attributes = person_item.get("attributes") or {}
+        tracker_entities = [
+            entity_id for entity_id in dict.fromkeys([
+                spec.get("gps_entity"), person_attributes.get("source"), *(person_attributes.get("device_trackers") or [])
+            ]) if isinstance(entity_id, str) and entity_id.startswith("device_tracker.")
+        ]
+        phone_states = [labor_ha_states[entity_id] for entity_id in tracker_entities if labor_ha_states.get(entity_id)]
+        phone_states.sort(key=lambda item: str(state_timestamp(item) or ""), reverse=True)
+        gps_item = phone_states[0] if phone_states else {}
+        def valid_location(item: dict[str, Any]) -> bool:
+            attributes = item.get("attributes") or {}
+            latitude = attributes.get("latitude")
+            longitude = attributes.get("longitude")
+            return (
+                isinstance(latitude, (int, float)) and isinstance(longitude, (int, float))
+                and -90 <= float(latitude) <= 90 and -180 <= float(longitude) <= 180
+                and not (float(latitude) == 0 and float(longitude) == 0)
+            )
+        camera_rows = []
+        for entity_id in sorted(camera_identity_entities):
+            camera_item = labor_ha_states.get(entity_id) or {}
+            value = str(camera_item.get("state") or "")
+            aliases = spec.get("camera_aliases") or ()
+            if aliases and any(alias in value.casefold() for alias in aliases):
+                camera_rows.append({"entity_id": entity_id, **camera_item})
+        source_entity = str(person_attributes.get("source") or "")
+        source_state = labor_ha_states.get(source_entity) if source_entity.startswith("device_tracker.") else None
+        source_is_stale = bool(source_entity) and not recent_ha_state(source_state or {}, 120)
+        gps_is_fresh = bool(gps_item) and recent_ha_state(gps_item, 120)
+        person_presence = None if source_is_stale else current_home_assistant_presence(person_item)
+        gps_presence = current_home_assistant_presence(gps_item) if gps_is_fresh else None
+        live_presence = person_presence or gps_presence
+        camera_fresh = any(recent_ha_state(item, 30) for item in camera_rows)
+        if live_presence == "on_site" or camera_fresh:
+            presence = "on_site"
+        elif live_presence == "away":
+            presence = "away"
+        else:
+            presence = "uncertain"
+        # The HA Person entity is authoritative: it already resolves the best
+        # tracker configured for that person. Do not replace it with another
+        # tracker solely because that tracker updated more recently.
+        location_item = person_item if valid_location(person_item) else next(
+            (item for item in phone_states if valid_location(item)), {}
+        )
+        location_attributes = location_item.get("attributes") or {}
+        latitude = location_attributes.get("latitude")
+        longitude = location_attributes.get("longitude")
+        location_fresh = bool(location_item) and recent_ha_state(location_item, 120)
+        location_source_entity = (
+            source_entity
+            if location_item is person_item and source_entity.startswith("device_tracker.")
+            else str(location_item.get("entity_id") or spec["person_entity"])
+        )
+        people_directory.append({
+            **{key: value for key, value in spec.items() if key != "camera_aliases"},
+            "retired": spec["key"] in retired_worker_registry,
+            "retirement": retired_worker_registry.get(spec["key"]),
+            "whatsapp_ivr": _person_whatsapp_ivr(str(spec.get("person_entity") or ""), str(spec.get("name") or "")),
+            "presence": presence,
+            "gps_presence_zone": _confirmed_gps_zone(
+                checked_at, labor_ha_states.get(gps_links.get(spec["person_entity"])) or {}, zones,
+            ),
+            "gps_visit_time_enabled": spec["person_entity"] in gps_links,
+            "location": location_item.get("state") or person_item.get("state") or "unknown",
+            "last_updated": state_timestamp(location_item or person_item),
+            "latitude": latitude if location_fresh else None,
+            "longitude": longitude if location_fresh else None,
+            "gps_accuracy": location_attributes.get("gps_accuracy") if location_fresh else None,
+            "location_fresh": location_fresh,
+            "location_source_entity": location_source_entity if location_item else None,
+            "presence_note": "Location update is stale; presence is not asserted." if source_is_stale or (gps_item and not gps_is_fresh) else None,
+            "person_state": person_item,
+            "gps_entity": tracker_entities[0] if tracker_entities else None,
+            "gps_state": gps_item or None,
+            "phone_states": phone_states,
+            "camera_evidence": camera_rows,
+            "vehicle_presence": vehicle_presence_summary(
+                str(spec.get("person_entity") or ""),
+                tuple(dict.fromkeys((str(spec.get("name") or ""), str(spec.get("key") or ""), *(spec.get("name_aliases") or ())))),
+            ) if spec.get("vehicle_tracking_enabled") else None,
+            "water_delivery": water_delivery_summary(str(spec.get("person_entity") or ""))
+            if spec.get("water_delivery_tracking_enabled") else None,
+        })
+    retired_people_directory = [person for person in people_directory if person["retired"]]
+    people_directory = [person for person in people_directory if not person["retired"]]
+    return people_directory, retired_people_directory
+
+
 @app.get("/api/v1/admin/control", dependencies=[Depends(authorize_admin)])
-def admin_control(request: Request) -> dict[str, Any]:
-    return _admin_control_payload(request)
+def admin_control(request: Request, scope: str = "") -> dict[str, Any]:
+    return _admin_control_payload(request, people_only=scope == "people")
 
 
-def _admin_control_payload(request: Request, *, payroll_only: bool = False) -> dict[str, Any]:
+def _admin_control_payload(request: Request, *, payroll_only: bool = False, people_only: bool = False) -> dict[str, Any]:
     foundation = ({
         "controls": {}, "checked_at": datetime.now(), "processes": [],
         "review_queue": {}, "recovery_errors": [], "failed_intake": [],
-    } if payroll_only else admin_control_foundation(APP_STARTED_MONOTONIC))
+    } if payroll_only or people_only else admin_control_foundation(APP_STARTED_MONOTONIC))
     controls = foundation["controls"]
     now = foundation["checked_at"]
     processes = foundation["processes"]
@@ -802,19 +913,19 @@ def _admin_control_payload(request: Request, *, payroll_only: bool = False) -> d
         for entity_id in attributes.get("device_trackers") or []:
             if isinstance(entity_id, str) and entity_id.startswith("device_tracker."):
                 discovered_trackers.add(entity_id)
+    if people_only:
+        from .domains.display_presence import _configured_phone_trackers
+        discovered_trackers.update(_configured_phone_trackers("presence_gps_phone_trackers", set()).values())
     labor_ha_states.update(read_ha_states(discovered_trackers))
 
-    def recent_ha_state(item: dict[str, Any], minutes: int) -> bool:
-        try:
-            observed = datetime.fromisoformat(str(item.get("last_updated") or item.get("last_changed") or "").replace("Z", "+00:00"))
-            if observed.tzinfo is None:
-                observed = observed.replace(tzinfo=timezone.utc)
-            return datetime.now(timezone.utc) - observed.astimezone(timezone.utc) <= timedelta(minutes=minutes)
-        except (TypeError, ValueError):
-            return False
-
-    def state_timestamp(item: dict[str, Any]) -> str | None:
-        return item.get("last_updated") or item.get("last_changed")
+    if people_only:
+        active, retired = _admin_people_directory(
+            people_specs, labor_ha_states, camera_identity_entities, retired_worker_registry,
+        )
+        return json_ready({
+            "scope": "people", "people_directory": active, "retired_people_directory": retired,
+            "estate_roles": list(ESTATE_ROLES), "vehicle_camera_catalog": home_assistant_manager_camera_catalog(),
+        })
 
     def recent_camera_match(aliases: tuple[str, ...]) -> dict[str, Any] | None:
         for entity_id in camera_identity_entities:
@@ -1040,91 +1151,9 @@ def _admin_control_payload(request: Request, *, payroll_only: bool = False) -> d
 
     payment_integrity = _labor_payment_integrity(estate_id())
 
-    people_directory = []
-    for spec in ([] if payroll_only else people_specs):
-        person_item = labor_ha_states.get(spec["person_entity"]) or {}
-        person_attributes = person_item.get("attributes") or {}
-        tracker_entities = [
-            entity_id for entity_id in dict.fromkeys([
-                spec.get("gps_entity"), person_attributes.get("source"), *(person_attributes.get("device_trackers") or [])
-            ]) if isinstance(entity_id, str) and entity_id.startswith("device_tracker.")
-        ]
-        phone_states = [labor_ha_states[entity_id] for entity_id in tracker_entities if labor_ha_states.get(entity_id)]
-        phone_states.sort(key=lambda item: str(state_timestamp(item) or ""), reverse=True)
-        gps_item = phone_states[0] if phone_states else {}
-        def valid_location(item: dict[str, Any]) -> bool:
-            attributes = item.get("attributes") or {}
-            latitude = attributes.get("latitude")
-            longitude = attributes.get("longitude")
-            return (
-                isinstance(latitude, (int, float)) and isinstance(longitude, (int, float))
-                and -90 <= float(latitude) <= 90 and -180 <= float(longitude) <= 180
-                and not (float(latitude) == 0 and float(longitude) == 0)
-            )
-        camera_rows = []
-        for entity_id in sorted(camera_identity_entities):
-            camera_item = labor_ha_states.get(entity_id) or {}
-            value = str(camera_item.get("state") or "")
-            aliases = spec.get("camera_aliases") or ()
-            if aliases and any(alias in value.casefold() for alias in aliases):
-                camera_rows.append({"entity_id": entity_id, **camera_item})
-        source_entity = str(person_attributes.get("source") or "")
-        source_state = labor_ha_states.get(source_entity) if source_entity.startswith("device_tracker.") else None
-        source_is_stale = bool(source_entity) and not recent_ha_state(source_state or {}, 120)
-        gps_is_fresh = bool(gps_item) and recent_ha_state(gps_item, 120)
-        person_presence = None if source_is_stale else current_home_assistant_presence(person_item)
-        gps_presence = current_home_assistant_presence(gps_item) if gps_is_fresh else None
-        live_presence = person_presence or gps_presence
-        camera_fresh = any(recent_ha_state(item, 30) for item in camera_rows)
-        if live_presence == "on_site" or camera_fresh:
-            presence = "on_site"
-        elif live_presence == "away":
-            presence = "away"
-        else:
-            presence = "uncertain"
-        # The HA Person entity is authoritative: it already resolves the best
-        # tracker configured for that person. Do not replace it with another
-        # tracker solely because that tracker updated more recently.
-        location_item = person_item if valid_location(person_item) else next(
-            (item for item in phone_states if valid_location(item)), {}
-        )
-        location_attributes = location_item.get("attributes") or {}
-        latitude = location_attributes.get("latitude")
-        longitude = location_attributes.get("longitude")
-        location_fresh = bool(location_item) and recent_ha_state(location_item, 120)
-        location_source_entity = (
-            source_entity
-            if location_item is person_item and source_entity.startswith("device_tracker.")
-            else str(location_item.get("entity_id") or spec["person_entity"])
-        )
-        people_directory.append({
-            **{key: value for key, value in spec.items() if key != "camera_aliases"},
-            "retired": spec["key"] in retired_worker_registry,
-            "retirement": retired_worker_registry.get(spec["key"]),
-            "whatsapp_ivr": _person_whatsapp_ivr(str(spec.get("person_entity") or ""), str(spec.get("name") or "")),
-            "presence": presence,
-            "location": location_item.get("state") or person_item.get("state") or "unknown",
-            "last_updated": state_timestamp(location_item or person_item),
-            "latitude": latitude if location_fresh else None,
-            "longitude": longitude if location_fresh else None,
-            "gps_accuracy": location_attributes.get("gps_accuracy") if location_fresh else None,
-            "location_fresh": location_fresh,
-            "location_source_entity": location_source_entity if location_item else None,
-            "presence_note": "Location update is stale; presence is not asserted." if source_is_stale or (gps_item and not gps_is_fresh) else None,
-            "person_state": person_item,
-            "gps_entity": tracker_entities[0] if tracker_entities else None,
-            "gps_state": gps_item or None,
-            "phone_states": phone_states,
-            "camera_evidence": camera_rows,
-            "vehicle_presence": vehicle_presence_summary(
-                str(spec.get("person_entity") or ""),
-                tuple(dict.fromkeys((str(spec.get("name") or ""), str(spec.get("key") or ""), *(spec.get("name_aliases") or ())))),
-            ) if spec.get("vehicle_tracking_enabled") else None,
-            "water_delivery": water_delivery_summary(str(spec.get("person_entity") or ""))
-            if spec.get("water_delivery_tracking_enabled") else None,
-        })
-    retired_people_directory = [person for person in people_directory if person["retired"]]
-    people_directory = [person for person in people_directory if not person["retired"]]
+    people_directory, retired_people_directory = ([], []) if payroll_only else _admin_people_directory(
+        people_specs, labor_ha_states, camera_identity_entities, retired_worker_registry,
+    )
     if payroll_only:
         return json_ready({
             "scope": "payroll", "checked_at": now,

@@ -550,14 +550,14 @@ function renderAdminControl(){
   document.querySelectorAll('[data-admin-labor-log]').forEach(button=>button.onclick=()=>openAdminLaborHistory());
   bindAdminControls();
 }
-function adminReadPath(scope){const active=document.querySelector('.view.active')?.id;return scope==='labor'||active==='view-admin-labor'?'api/v1/admin/payroll':active==='view-admin'?'api/v1/admin/control/runtime':'api/v1/admin/control'}
+function adminReadPath(scope){const active=document.querySelector('.view.active')?.id;return scope==='labor'||active==='view-admin-labor'?'api/v1/admin/payroll':scope==='people'||active==='view-admin-people'?'api/v1/admin/control?scope=people':active==='view-admin'?'api/v1/admin/control/runtime':'api/v1/admin/control'}
 const pendingAdminLoads=new Map();
 async function loadAdminControl(scope){
   if(!state.session?.permissions?.admin)return null;
   const path=adminReadPath(typeof scope==='string'?scope:undefined);
   const revision=apiWriteRevision,pending=pendingAdminLoads.get(path);
   if(pending?.revision===revision)return pending.work;
-  const work=(async()=>{try{const data=await api(path);if(revision!==apiWriteRevision)return loadAdminControl(scope);state.adminControl={...(state.adminControl||{}),...data};if(data.runtime)state.adminRuntimeObservedAt=Date.now();renderAdminControl();const status=$('adminPayrollLoadStatus');if(status&&path==='api/v1/admin/payroll'){status.textContent='';status.hidden=true}return data}catch(error){if(path==='api/v1/admin/payroll'){const status=$('adminPayrollLoadStatus');if(status){status.hidden=false;status.textContent=`Payroll could not load: ${error.message}`}}toast(error.message);return null}})().finally(()=>{if(pendingAdminLoads.get(path)?.work===work)pendingAdminLoads.delete(path)});
+  const work=(async()=>{try{const data=await api(path);if(revision!==apiWriteRevision)return loadAdminControl(scope);state.adminControl={...(state.adminControl||{}),...data};if(data.runtime)state.adminRuntimeObservedAt=Date.now();if(data.scope==='people')window.renderAdminPeopleDirectory?.(state.adminControl);else renderAdminControl();const status=$('adminPayrollLoadStatus');if(status&&path==='api/v1/admin/payroll'){status.textContent='';status.hidden=true}return data}catch(error){if(path==='api/v1/admin/payroll'){const status=$('adminPayrollLoadStatus');if(status){status.hidden=false;status.textContent=`Payroll could not load: ${error.message}`}}toast(error.message);return null}})().finally(()=>{if(pendingAdminLoads.get(path)?.work===work)pendingAdminLoads.delete(path)});
   pendingAdminLoads.set(path,{revision,work});
   return work;
 }

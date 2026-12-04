@@ -1988,6 +1988,8 @@ def get_vehicle_movement(movement_id: str) -> dict[str, Any]:
         gate_context = _parking_gate_context(str(row["camera_entity_id"]), observed)
         if gate_context is not None:
             row["gate_candidates"] = gate_context
+    if _eligible_phone_review(row, datetime.now(timezone.utc)):
+        row["phone_presence_people"] = sorted(_review_phone_targets())
     return row
 
 
@@ -2022,6 +2024,101 @@ def _review_registered_vehicle(
     if len(candidates) != 1:
         raise HTTPException(422, "More than one known vehicle matches this sighting. Select the verified record.")
     return candidates[0]
+
+
+GPS_REVIEW_WINDOW = timedelta(minutes=30)
+
+
+def _review_phone_targets() -> dict[str, tuple[str, str]]:
+    from ..intelligence import home_assistant_local_only_user_ids
+    from .display_presence import _configured_phone_trackers
+
+    blocked = home_assistant_local_only_user_ids()
+    hidden = {entity for entity, profile in people_profiles().items()
+              if isinstance(profile, dict) and profile.get("ha_user_id") in blocked}
+    trackers = _configured_phone_trackers("presence_gps_phone_trackers", hidden)
+    notifications = _configured_phone_trackers("presence_gps_notify_entities", hidden, "notify")
+    return {entity: (trackers[entity], target) for entity, target in notifications.items()
+            if entity in trackers and list(notifications.values()).count(target) == 1}
+
+
+def _eligible_phone_review(row: dict[str, Any], now: datetime) -> bool:
+    from .display_presence import _utc
+
+    observed = _utc(row.get("observed_at"))
+    return bool(observed and timedelta(0) <= now - observed <= GPS_REVIEW_WINDOW
+                and row.get("observation_zone") in {"front_gate", "rear_gate"}
+                and row.get("evidence_id") and row.get("review_status") != "rejected")
+
+
+def _phone_review_position(tracker: str, earliest: datetime, now: datetime) -> dict[str, Any]:
+    from ..intelligence import _ha_get
+    from .display_presence import _gps_position
+
+    states = {row["entity_id"]: row for row in _ha_get("/states") or []
+              if row.get("entity_id") in {tracker, "zone.home"}}
+    zone = (states.get("zone.home") or {}).get("attributes") or {}
+    position = _gps_position(now, states.get(tracker) or {}, zone)
+    if position and position[1] >= earliest:
+        return {"status": position[0], "checked_at": position[1].isoformat()}
+    return {"status": "waiting"}
+
+
+def _phone_review_context(movement_id: str, person: str, now: datetime) -> tuple[str, str, datetime]:
+    from .display_presence import _utc
+
+    row = fetch_one(
+        "SELECT observed_at,observation_zone,evidence_id,review_status FROM estate_vehicle_movements WHERE estate_id=%s AND id=%s",
+        (estate_id(), movement_id),
+    )
+    if not row or not _eligible_phone_review(row, now):
+        raise HTTPException(409, "Phone verification is available for recent retained gate sightings.")
+    targets = _review_phone_targets()
+    if person not in targets:
+        raise HTTPException(422, "The selected person has no verified phone target.")
+    tracker, target = targets[person]
+    return tracker, target, _utc(row["observed_at"])
+
+
+@router.get("/movements/{movement_id}/phone-presence", dependencies=[Depends(authorize_admin)])
+def review_phone_presence(movement_id: str, person_entity: str, response: Response) -> dict[str, Any]:
+    now = datetime.now(timezone.utc)
+    tracker, _, observed = _phone_review_context(movement_id, person_entity, now)
+    response.headers["Cache-Control"] = "private, no-store"
+    return _phone_review_position(tracker, observed, now)
+
+
+@router.post("/movements/{movement_id}/phone-presence", dependencies=[Depends(authorize_admin)])
+def request_review_phone_presence(movement_id: str, payload: dict[str, Any], request: Request) -> dict[str, Any]:
+    from ..intelligence import _ha_post
+
+    person = str(payload.get("person_entity") or "")
+    now = datetime.now(timezone.utc)
+    tracker, target, observed = _phone_review_context(movement_id, person, now)
+    position = _phone_review_position(tracker, observed, now)
+    if position["status"] != "waiting":
+        return position
+    estate = estate_id()
+    with transaction() as (_, cursor):
+        cursor.execute("SELECT id FROM estates WHERE id=%s FOR UPDATE", (estate,))
+        cursor.fetchone()
+        cursor.execute(
+            "SELECT id FROM audit_events WHERE estate_id=%s AND action='request_phone_presence' "
+            "AND entity_type='phone_presence' AND entity_id=%s AND occurred_at>=UTC_TIMESTAMP()-INTERVAL 15 MINUTE LIMIT 1",
+            (estate, person),
+        )
+        if cursor.fetchone():
+            return {"status": "waiting"}
+        audit(cursor, "request_phone_presence", "phone_presence", person, {"movement_id": movement_id},
+              request_username(request))
+    try:
+        result = _ha_post("/services/notify/send_message",
+                          {"entity_id": target, "message": "request_location_update"}, timeout=8)
+    except (OSError, ValueError):
+        raise HTTPException(503, "Home Assistant could not send the phone request.") from None
+    if result is None:
+        raise HTTPException(503, "Home Assistant could not send the phone request.")
+    return {"status": "waiting"}
 
 
 def _confirm_gate_visit(
