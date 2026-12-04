@@ -8,7 +8,9 @@
 .today-presence-group>span{color:var(--muted);font-size:.75rem;font-weight:750}
 .today-presence-group>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:6px 12px}
 .today-presence-person{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%}
-.today-presence-person>span:last-child{min-width:0}
+.today-presence-person>div:last-child{min-width:0}
+.today-presence-person details{margin-top:2px}
+.today-presence-person summary{font-size:.75em;cursor:pointer}
 .today-presence-person b,.today-presence-person small{display:block;overflow-wrap:anywhere}
 .today-presence-person b{font-size:.875rem}
 .today-presence-person small,.today-presence-empty,.today-presence-more{color:var(--muted);font-size:.75rem;line-height:1.28}

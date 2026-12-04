@@ -1,3 +1,7 @@
+## 1.11.199
+
+- Confirm gate visits independently of the known-vehicle roster and show linked camera times on Today.
+
 ## 1.11.198
 
 - Use independently confirmed parking crops from the active gate visit to recognize repeat sightings without reopening review.

@@ -47,6 +47,7 @@ LOCATION_RECENT = timedelta(hours=2)
 CAMERA_RECENT = timedelta(minutes=25)
 PARKING_RECENT = timedelta(minutes=45)
 GATE_RECENT = timedelta(minutes=90)
+GATE_CROSSING_WINDOW = timedelta(minutes=3)
 CACHE_SECONDS = 45
 _cache_lock = threading.Lock()
 _cached_payload = (0.0, None)
@@ -126,33 +127,42 @@ def _presence_rows(now: datetime) -> tuple[list[dict], list[dict], list[dict]]:
         (today, *params),
     )
     cars = fetch_all(
-        "WITH sightings AS (SELECT k.person_entity,k.person_name,k.id AS vehicle_id,k.vehicle_make,k.vehicle_model,"
-        "m.observed_at,m.movement_state,m.observation_zone,m.review_status,"
+        "WITH movements AS (SELECT m.*, "
+        "(m.review_status='confirmed' AND m.observation_zone IN ('front_gate','rear_gate') "
+        "AND m.edge_event_types LIKE '%%identity_source:confirmed_gate_visit%%') AS visit_review "
+        "FROM estate_vehicle_movements m WHERE m.estate_id=%s AND m.observed_at BETWEEN %s AND %s),"
+        "eligible AS (SELECT IF(m.visit_review,m.staff_person_entity,k.person_entity) AS person_entity,"
+        "IF(m.visit_review,m.staff_name,k.person_name) AS person_name,"
+        "COALESCE(k.id,CONCAT('visit:',m.staff_person_entity)) AS vehicle_id,k.id AS known_vehicle_id,"
+        "COALESCE(k.vehicle_make,m.vehicle_make) AS vehicle_make,COALESCE(k.vehicle_model,m.vehicle_model) AS vehicle_model,"
+        "m.observed_at,m.movement_state,m.observation_zone,m.review_status,m.camera_name,m.camera_entity_id,"
+        "CASE WHEN m.edge_event_types LIKE '%%gate_support:entry%%' THEN 'entry' "
+        "WHEN m.edge_event_types LIKE '%%gate_support:exit%%' THEN 'exit' END AS gate_support,"
         "(m.observation_zone='main_parking' AND m.review_status='confirmed' "
-        "AND m.edge_event_types LIKE '%%timestamp_source:owner_confirmed_recording%%') AS confirmed_parking_time,"
-        "ROW_NUMBER() OVER (PARTITION BY k.id,m.movement_state,m.review_status,(m.observed_at >= %s) "
-        "ORDER BY m.observed_at) AS earliest,"
-        "ROW_NUMBER() OVER (PARTITION BY k.id,m.movement_state,m.review_status "
-        "ORDER BY m.observed_at DESC) AS latest,"
-        "ROW_NUMBER() OVER (ORDER BY m.observed_at DESC,(m.movement_state='exit') DESC) AS recent "
-        "FROM estate_vehicle_movements m "
-        "JOIN estate_known_vehicles k ON k.estate_id=m.estate_id AND k.id=m.known_vehicle_id AND k.active=1 "
+        "AND m.edge_event_types LIKE '%%timestamp_source:owner_confirmed_recording%%') AS confirmed_parking_time "
+        "FROM movements m "
+        "LEFT JOIN estate_known_vehicles k ON k.estate_id=m.estate_id AND k.id=m.known_vehicle_id AND k.active=1 "
         "LEFT JOIN estate_security_cameras c ON c.estate_id=m.estate_id AND c.camera_entity_id=m.camera_entity_id "
-        "WHERE m.estate_id=%s AND m.observed_at BETWEEN %s AND %s AND k.person_entity IS NOT NULL "
-        "AND (m.movement_state='parked' "
+        "WHERE ((m.visit_review AND m.staff_person_entity IS NOT NULL AND m.movement_state IN ('entry','exit')) "
+        "OR (NOT COALESCE(m.visit_review,0) AND k.person_entity IS NOT NULL AND (m.movement_state='parked' "
         "OR (m.movement_state='passing' AND m.review_status='confirmed' "
         "AND m.observation_zone IN ('front_gate','rear_gate') AND c.source_role IN ('entry_exit','doorbell')) "
         "OR (m.movement_state IN ('entry','exit') "
         "AND ((c.source_role IN ('entry_exit','doorbell') AND c.direction_rule<>'none') "
         "OR (m.observation_zone='main_parking' AND m.review_status='confirmed' "
-        "AND m.edge_event_types LIKE '%%timestamp_source:owner_confirmed_recording%%')))) "
+        "AND m.edge_event_types LIKE '%%timestamp_source:owner_confirmed_recording%%')))))) "
         "AND (m.review_status='confirmed' OR "
         "(m.review_status='unreviewed' AND m.movement_state='parked' "
-        "AND m.edge_event_types LIKE '%%identity_source:reviewed_vehicle_reference%%'))) "
-        "SELECT person_entity,person_name,vehicle_id,vehicle_make,vehicle_model,observed_at,movement_state,"
-        "observation_zone,review_status,confirmed_parking_time FROM sightings WHERE earliest=1 OR latest=1 OR recent<=240 "
+        "AND m.edge_event_types LIKE '%%identity_source:reviewed_vehicle_reference%%'))),"
+        "sightings AS (SELECT eligible.*,"
+        "ROW_NUMBER() OVER (PARTITION BY person_entity,vehicle_id,movement_state,review_status,(observed_at >= %s) "
+        "ORDER BY observed_at) AS earliest,"
+        "ROW_NUMBER() OVER (PARTITION BY person_entity,vehicle_id,movement_state,review_status "
+        "ORDER BY observed_at DESC) AS latest,"
+        "ROW_NUMBER() OVER (ORDER BY observed_at DESC,(movement_state='exit') DESC) AS recent FROM eligible) "
+        "SELECT * FROM sightings WHERE earliest=1 OR latest=1 OR recent<=240 "
         "ORDER BY observed_at DESC,(movement_state='exit') DESC",
-        (today, *params),
+        (*params, today),
     )
     camera_events = fetch_all(
         "SELECT camera_entity_id,camera_name,detected_at,event_type,metadata,review_status FROM camera_security_events "
@@ -222,6 +232,42 @@ def _garage_bbq_activity(now: datetime, cameras: list[dict], events: list[dict],
     return [{"name": name, "at": observed.isoformat()} for observed, name in sorted(recent.values(), reverse=True)]
 
 
+def _gate_crossing(rows: list[tuple[datetime, dict]], direction: str) -> tuple[datetime | None, list[dict]]:
+    ordered = sorted(rows, key=lambda item: item[0], reverse=True)
+    for index, (observed, row) in enumerate(ordered):
+        if row["movement_state"] != direction:
+            continue
+        matching = [(observed, row)]
+        vehicle = row.get("known_vehicle_id")
+        if vehicle:
+            for at, other in ordered[index + 1:]:
+                if observed - at > GATE_CROSSING_WINDOW:
+                    break
+                if other.get("known_vehicle_id") != vehicle:
+                    continue
+                if other["movement_state"] == "passing":
+                    continue
+                if other["movement_state"] != direction:
+                    break
+                matching.append((at, other))
+        matching.reverse()
+        chosen = next((at for at, item in matching if item["observation_zone"] == "front_gate"), matching[0][0])
+        if vehicle:
+            support = [(at, item) for at, item in ordered
+                       if item.get("known_vehicle_id") == vehicle and item.get("gate_support") == direction
+                       and abs(chosen - at) <= GATE_CROSSING_WINDOW]
+            matching = sorted([*matching, *support], key=lambda item: item[0])
+        evidence = [
+            {"at": at.isoformat(), "camera": item.get("camera_name") or canonical_camera_name(
+                item.get("camera_entity_id") or "", item["observation_zone"].replace("_", " ").title()
+            )}
+            for at, item in matching if item.get("camera_name") or item.get("camera_entity_id")
+        ]
+        unique = list({(item["camera"], item["at"]): item for item in evidence}.values())
+        return chosen, unique
+    return None, []
+
+
 def project_presence(now: datetime, profiles: dict, states: dict, people: list[dict], cars: list[dict]) -> list[dict]:
     day = now.astimezone(ROME).date()
     latest_people = {}
@@ -250,7 +296,7 @@ def project_presence(now: datetime, profiles: dict, states: dict, people: list[d
 
     latest_cars = {}
     today_cars = {}
-    gate_times: dict[str, dict[str, datetime]] = {}
+    gate_crossings: dict[str, list[tuple[datetime, dict]]] = {}
     parking_times: dict[str, dict[str, datetime]] = {}
     first_arrival = None
     first_confirmed_parking = None
@@ -266,6 +312,8 @@ def project_presence(now: datetime, profiles: dict, states: dict, people: list[d
                 entity = row.get("person_entity")
                 first, last = day_spans.get(entity, (observed, observed))
                 day_spans[entity] = (min(first, observed), max(last, observed))
+                if row.get("gate_support"):
+                    gate_crossings.setdefault(entity, []).append((observed, row))
             continue
         confirmed_parking = bool(row.get("confirmed_parking_time"))
         if movement in {"entry", "exit"} and not (is_gate or confirmed_parking):
@@ -279,8 +327,11 @@ def project_presence(now: datetime, profiles: dict, states: dict, people: list[d
                 first, last = day_spans.get(key[0], (observed, observed))
                 day_spans[key[0]] = (min(first, observed), max(last, observed))
                 if movement in {"entry", "exit"}:
-                    times = (gate_times if is_gate else parking_times).setdefault(key[0], {})
-                    times[movement] = max(observed, times.get(movement, observed))
+                    if is_gate:
+                        gate_crossings.setdefault(key[0], []).append((observed, row))
+                    else:
+                        times = parking_times.setdefault(key[0], {})
+                        times[movement] = max(observed, times.get(movement, observed))
                 if movement == "entry" and is_gate and (first_arrival is None or observed < first_arrival[0]):
                     first_arrival = (observed, key)
                 if movement == "parked" and (first_confirmed_parking is None or observed < first_confirmed_parking[0]):
@@ -351,15 +402,18 @@ def project_presence(now: datetime, profiles: dict, states: dict, people: list[d
         if car and status != "earlier_person" and (entity in active_cars or status.startswith("earlier")):
             vehicle = " ".join(str(car[1].get(key) or "").strip() for key in ("vehicle_make", "vehicle_model")).strip()[:42]
         eufy = bool(person and person[1].get("source_kind") in {"eufy_edge", "eufy_familiar_person"})
-        times = gate_times.get(entity, {})
+        crossings = gate_crossings.get(entity, [])
+        arrived, arrival_evidence = _gate_crossing(crossings, "entry")
+        departed, departure_evidence = _gate_crossing(crossings, "exit")
         parking = parking_times.get(entity, {})
         span = day_spans.get(entity)
         primary = bool(primary_car and entity == primary_car[1][0])
         rows.append({"name": name, "status": status, "at": observed.isoformat(), "vehicle": vehicle,
                      "picture_path": attrs.get("entity_picture"), "eufy_sightings": counts.get(entity, 0),
                      "eufy": eufy and status in {"recent_person", "earlier_person"},
-                     "arrived_at": times["entry"].isoformat() if "entry" in times else None,
-                     "departed_at": times["exit"].isoformat() if "exit" in times else None,
+                     "arrived_at": arrived.isoformat() if arrived else None,
+                     "departed_at": departed.isoformat() if departed else None,
+                     "gate_evidence": {"arrival": arrival_evidence, "departure": departure_evidence},
                      "parking_arrived_at": parking["entry"].isoformat() if "entry" in parking else None,
                      "parking_departed_at": parking["exit"].isoformat() if "exit" in parking else None,
                      "primary_vehicle": primary,

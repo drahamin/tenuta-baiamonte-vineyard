@@ -14,13 +14,20 @@ function estatePresenceMarkup(payload,prefix){
     const parkingArrival=Date.parse(person.parking_arrived_at),parkingDeparture=Date.parse(person.parking_departed_at);
     const gateTimes=[Number.isFinite(arrival)?`Arrived ${timeFormat.format(arrival)}`:Number.isFinite(parkingArrival)?`Reached parking ${timeFormat.format(parkingArrival)}`:'',
       Number.isFinite(departure)?`Left ${timeFormat.format(departure)}`:Number.isFinite(parkingDeparture)?`Left parking ${timeFormat.format(parkingDeparture)}`:''].filter(Boolean).join(' · ');
+    const gateEvidence=[['arrival','Arrival'],['departure','Departure']].flatMap(([key,label])=>
+      (person.gate_evidence?.[key]||[]).map(item=>{
+        const captured=Date.parse(item.at);
+        return Number.isFinite(captured)?`${label} · ${item.camera} ${timeFormat.format(captured)}`:'';
+      }).filter(Boolean));
+    const gateDetails=prefix==='today'&&gateEvidence.length
+      ?`<details><summary>Gate evidence</summary>${gateEvidence.map(item=>`<small>${esc(item)}</small>`).join('')}</details>`:'';
     const first=Date.parse(person.first_seen_at),last=Date.parse(person.last_seen_at);
     const minutes=Math.floor((last-first)/60000);
     const duration=minutes>=60?`${Math.floor(minutes/60)}h ${minutes%60}m`:`${minutes}m`;
     const sightingTimes=Number.isFinite(first)&&Number.isFinite(last)
       ?`First ${timeFormat.format(first)} · Last ${timeFormat.format(last)}${minutes>0?' · '+duration:''}`:'';
     const detail=[person.primary_vehicle?'Primary car':'',label,person.vehicle,person.status!=='on_site'&&Number.isFinite(time)?timeFormat.format(time):''].filter(Boolean).join(' · ');
-    return `<div class="${prefix}-presence-person" title="${esc([person.name,detail,gateTimes,sightingTimes].filter(Boolean).join(' · '))}"><span class="${prefix}-presence-portrait"><span class="${prefix}-presence-avatar" aria-hidden="true">${esc(initials)}${avatar}</span>${count}</span><span><b>${esc(person.name)}</b><small>${esc(detail)}</small>${gateTimes?`<small>${esc(gateTimes)}</small>`:''}${sightingTimes?`<small class="${prefix}-presence-sighting-times">${esc(sightingTimes)}</small>`:''}</span></div>`;
+    return `<div class="${prefix}-presence-person" title="${esc([person.name,detail,gateTimes,sightingTimes,...gateEvidence].filter(Boolean).join(' · '))}"><span class="${prefix}-presence-portrait"><span class="${prefix}-presence-avatar" aria-hidden="true">${esc(initials)}${avatar}</span>${count}</span><div><b>${esc(person.name)}</b><small>${esc(detail)}</small>${gateTimes?`<small>${esc(gateTimes)}</small>`:''}${sightingTimes?`<small class="${prefix}-presence-sighting-times">${esc(sightingTimes)}</small>`:''}${gateDetails}</div></div>`;
   }).join('')+(total>rows.length?`<span class="${prefix}-presence-more">+${total-rows.length}</span>`:'');
   const current=payload.current||[],earlier=payload.earlier||[];
   const now=current.length?badges(current,payload.counts?.current):`<span class="${prefix}-presence-empty">No current presence reported</span>`;
