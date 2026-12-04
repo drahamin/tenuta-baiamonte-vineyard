@@ -21,6 +21,7 @@
   <link rel="stylesheet" href="assets/assets/network-operations.css?v=__ASSET_VERSION__">
   <link rel="stylesheet" href="assets/control-center.css?v=__ASSET_VERSION__">
   <link rel="stylesheet" href="assets/assets/social-audience.css?v=__ASSET_VERSION__">
+  <link rel="stylesheet" href="assets/assets/website-analytics.css?v=__ASSET_VERSION__">
   <link rel="stylesheet" href="assets/assets/hospitality.css?v=__ASSET_VERSION__">
   <link rel="stylesheet" href="assets/assets/finance-details.css?v=__ASSET_VERSION__">
   <link rel="stylesheet" href="assets/assets/register.css?v=__ASSET_VERSION__">
@@ -106,6 +107,7 @@
       <button data-view="admin-ivr" data-admin data-nav-scope="admin" data-icon="☎" hidden>IVR</button>
       <button data-view="mail" data-admin data-nav-scope="admin" data-icon="✉" hidden>Email</button>
       <button data-view="social" data-admin data-nav-scope="admin" data-icon="◎" hidden>Social</button>
+      <button data-view="admin-analytics" data-admin data-nav-scope="admin" data-icon="▥" hidden>Analytics</button>
       <button data-view="finance" data-finance data-nav-scope="admin" data-icon="€" hidden>Finance</button>
       <button data-view="alert-settings" data-alert-admin data-nav-scope="admin" data-icon="!">Alerts</button>
       <button data-view="admin-people" data-admin data-nav-scope="admin" data-icon="◉" hidden>People</button>
@@ -1424,6 +1426,25 @@
       </form>
     </section>
 
+    <section class="view" id="view-admin-analytics" data-admin hidden>
+      <div class="section-title">
+        <div><p class="eyebrow">ADMIN · WEBSITE</p><h2>Website analytics</h2><p>Baiamonte website · Google Analytics 4</p></div>
+        <a class="button-link" href="https://analytics.google.com/analytics/web/#/a299647103p424146431/reports/dashboard?params=_u..nav%3Dmaui&amp;collectionId=10791065593&amp;ruid=21aeda5c-29ed-428b-b3b1-6279bb60cd05&amp;r=lifecycle-acquisition-overview" target="_blank" rel="noopener noreferrer">Open Google Analytics ↗</a>
+      </div>
+      <div class="website-analytics">
+        <nav class="analytics-tabs" aria-label="Website reports" id="analyticsTabs"></nav>
+        <form class="analytics-range" id="analyticsRange">
+          <label>Period<select id="analyticsPeriod"><option value="7">Last 7 days</option><option value="28" selected>Last 28 days</option><option value="90">Last 90 days</option><option value="custom">Custom dates</option></select></label>
+          <label>From<input id="analyticsStart" type="date" required></label>
+          <label>Through<input id="analyticsEnd" type="date" required></label>
+          <button type="submit">Apply</button>
+          <button type="button" class="secondary" id="analyticsRefresh">Refresh reports</button>
+          <span id="analyticsScope" role="status"></span>
+        </form>
+        <div class="analytics-detail" id="analyticsDetail"></div>
+      </div>
+    </section>
+
     <section class="view" id="view-social" data-admin hidden>
       <div class="section-title"><div><p class="eyebrow dark">BAIAMONTE CHANNELS</p><h2>Facebook & Instagram</h2></div><button id="socialRefresh">Refresh posts</button></div>
       <p class="safety-note">Publishing is always manual. Page credentials remain in protected Home Assistant configuration, and every successful or failed publish is added to the processing log.</p>
@@ -1646,6 +1667,7 @@
 <script defer src="assets/assets/cellar.js?v=__ASSET_VERSION__"></script>
 <script defer src="assets/assets/scouting.js?v=__ASSET_VERSION__"></script>
 <script defer src="assets/assets/social-audience.js?v=__ASSET_VERSION__"></script>
+<script defer src="assets/assets/website-analytics.js?v=__ASSET_VERSION__"></script>
 <script defer src="assets/assets/production-capability.js?v=__ASSET_VERSION__"></script>
 <script defer src="assets/assets/tv-config.js?v=__ASSET_VERSION__"></script>
 <script defer src="assets/assets/owner-labor-review.js?v=__ASSET_VERSION__"></script>

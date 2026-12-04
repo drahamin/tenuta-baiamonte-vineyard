@@ -12,6 +12,8 @@ RUNTIME_OPTIONS_PATH = Path("/data/runtime-options.json")
 
 class Settings(BaseSettings):
     app_name: str = "Tenuta Baiamonte"
+    website_analytics_credentials_file: str = "/homeassistant/.baiamonte-private/website-analytics-service-account.json"
+    website_search_console_site: str = "sc-domain:tenutabaiamonte.com"
     db_host: str = "core-mariadb"
     db_port: int = 3306
     db_name: str = "baiamonte_vineyard"
