@@ -1,3 +1,7 @@
+## 1.11.204
+
+- Request an on-demand location fix from a verified linked phone in Admin People.
+
 ## 1.11.203
 
 - Show linked private places in Admin People with a last-known label for older GPS fixes.

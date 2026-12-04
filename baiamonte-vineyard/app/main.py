@@ -636,7 +636,10 @@ def state_timestamp(item: dict[str, Any]) -> str | None:
 def _admin_people_directory(people_specs, labor_ha_states, camera_identity_entities, retired_worker_registry):
     from .domains.display_presence import _configured_phone_trackers, _confirmed_gps_zone, admin_named_location, admin_visit_zones
 
+    from .domains.security import _review_phone_targets
+
     people_directory = []
+    phone_targets = _review_phone_targets()
     gps_links = _configured_phone_trackers("presence_gps_phone_trackers", set())
     directory_states = cached_home_assistant_directory()["states"]
     zones = admin_visit_zones(directory_states)
@@ -706,6 +709,7 @@ def _admin_people_directory(people_specs, labor_ha_states, camera_identity_entit
             "gps_presence_zone": _confirmed_gps_zone(
                 checked_at, labor_ha_states.get(gps_links.get(spec["person_entity"])) or {}, zones,
             ),
+            "phone_location_update_enabled": spec["person_entity"] in phone_targets,
             "gps_visit_time_enabled": spec["person_entity"] in gps_links,
             "named_location": admin_named_location(
                 checked_at, spec["person_entity"],

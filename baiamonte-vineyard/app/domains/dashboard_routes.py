@@ -218,6 +218,52 @@ def person_visit_time(person_entity: str, response: Response, day: date | None =
     return {"available": True, **result}
 
 
+def _people_phone_target(person_entity: str) -> tuple[str, str]:
+    from ..intelligence import cached_home_assistant_directory
+    from .security import _review_phone_targets
+
+    snapshot = cached_home_assistant_directory()
+    person = snapshot["states"].get(person_entity) or {}
+    target = _review_phone_targets().get(person_entity)
+    if not target or (person.get("attributes") or {}).get("user_id") in snapshot["local_only_user_ids"]:
+        raise HTTPException(404, "No verified phone linked.")
+    return target
+
+
+def _people_phone_fix_time(tracker: str) -> datetime | None:
+    from ..intelligence import _ha_get
+    from .display_presence import _utc
+
+    state = _ha_get(f"/states/{tracker}") or {}
+    attrs = state.get("attributes") or {}
+    if attrs.get("source_type") != "gps" or state.get("state") in {None, "unknown", "unavailable"}:
+        return None
+    if not all(isinstance(attrs.get(key), (float, int)) for key in ("latitude", "longitude", "gps_accuracy")):
+        return None
+    return _utc(state.get("last_updated"))
+
+
+@router.post("/api/v1/admin/people/{person_entity}/location-update", dependencies=[Depends(authorize_admin)])
+def request_person_location_update(person_entity: str, request: Request, response: Response) -> dict[str, Any]:
+    from .security import request_linked_phone_fix
+
+    _, target = _people_phone_target(person_entity)
+    after = datetime.now(timezone.utc)
+    sent = request_linked_phone_fix(person_entity, target, request, {"source": "admin_people"})
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"after": after.isoformat(), "sent": sent}
+
+
+@router.get("/api/v1/admin/people/{person_entity}/location-update", dependencies=[Depends(authorize_admin)])
+def person_location_update_status(person_entity: str, after: datetime, response: Response) -> dict[str, Any]:
+    if after.tzinfo is None:
+        raise HTTPException(422, "Include a timezone for the location request.")
+    tracker, _ = _people_phone_target(person_entity)
+    checked_at = _people_phone_fix_time(tracker)
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"updated": bool(checked_at and checked_at > after)}
+
+
 @router.get("/api/display-data", dependencies=[Depends(authorize)])
 def ingress_display_data() -> dict[str, Any]:
     return display_payload()

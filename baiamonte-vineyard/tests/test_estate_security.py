@@ -592,3 +592,33 @@ def test_phone_location_request_uses_only_mapped_entitlement_and_throttles_repea
     monkeypatch.setattr(security, "_phone_review_position", lambda *_: {"status": "on_site"})
     assert security.request_review_phone_presence("sighting", payload, request) == {"status": "on_site"}
     assert len(sent) == 1
+
+
+def test_people_location_update_reports_only_new_verified_phone_fix(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    from fastapi import Response
+
+    from app import intelligence
+    from app.domains import dashboard_routes
+
+    fix_at = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
+    monkeypatch.setattr(dashboard_routes, "_people_phone_target", lambda person: (
+        "device_tracker.example_phone", "notify.example_phone",
+    ))
+    phone = {"state": "not_home", "last_updated": fix_at.isoformat(), "attributes": {
+        "source_type": "gps", "latitude": 40, "longitude": 10, "gps_accuracy": 12,
+    }}
+    monkeypatch.setattr(intelligence, "_ha_get", lambda path: phone)
+    response = Response()
+    assert dashboard_routes.person_location_update_status(
+        "person.example", fix_at - timedelta(seconds=1), response
+    ) == {"updated": True}
+    assert response.headers["Cache-Control"] == "private, no-store"
+    assert dashboard_routes.person_location_update_status(
+        "person.example", fix_at, Response()
+    ) == {"updated": False}
+    phone["attributes"]["source_type"] = "router"
+    assert dashboard_routes.person_location_update_status(
+        "person.example", fix_at - timedelta(seconds=1), Response()
+    ) == {"updated": False}
