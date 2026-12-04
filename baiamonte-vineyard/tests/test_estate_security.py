@@ -524,3 +524,32 @@ def test_exact_duplicate_confirmed_gate_crossings_display_once():
     different_car = {**a, "id": "different_car", "known_vehicle_id": "golf"}
     unreviewed = {**a, "id": "unreviewed", "review_status": "unreviewed"}
     assert _distinct_confirmed_gate_crossings([a, duplicate, different_car, unreviewed]) == [a, different_car, unreviewed]
+
+
+def test_gate_visit_review_can_confirm_an_unregistered_vehicle_without_learning(monkeypatch):
+    from contextlib import nullcontext
+    from app.domains import security
+
+    statements = []
+    retained = []
+
+    class Cursor:
+        def execute(self, query, params):
+            statements.append((query, params))
+
+        def fetchone(self):
+            return {"observation_zone": "rear_gate", "evidence_id": "rear-frame",
+                    "edge_event_types": '["retained_gate_event"]'}
+
+    monkeypatch.setattr(security, "estate_id", lambda: "estate")
+    monkeypatch.setattr(security, "transaction", lambda: nullcontext((None, Cursor())))
+    monkeypatch.setattr(security, "audit", lambda *args: None)
+    monkeypatch.setattr(security, "extend_evidence_review", lambda *args: retained.append(args))
+    result = security._confirm_gate_visit(
+        "arrival", {}, "entry", "staff", "person.worker", {"name": "Worker"}, "reviewer",
+    )
+    assert result["visit_only"] and result["known_vehicle_id"] is None
+    assert len(statements) == 2
+    assert all("estate_known_vehicles" not in query for query, _ in statements)
+    assert "identity_source:confirmed_gate_visit" in statements[1][1][5]
+    assert retained == [("rear-frame", "confirmed")]

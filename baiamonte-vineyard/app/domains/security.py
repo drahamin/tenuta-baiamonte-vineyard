@@ -36,6 +36,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/admin/security", tags=["estate security"])
 PARKING_REFERENCE_MAX_AGE = timedelta(days=14)
 GATE_ROLES = {"entry_exit", "doorbell"}
+GATE_VISIT_REVIEW = "identity_source:confirmed_gate_visit"
 SOURCE_ROLES = GATE_ROLES | {"parking", "perimeter", "supporting"}
 DIRECTION_RULES = {"none", "front_right_entry", "front_left_entry", "toward_entry", "away_entry"}
 MOVEMENTS = {"entry", "exit", "parked", "passing", "unknown"}
@@ -1680,7 +1681,7 @@ def _parking_gate_candidates(sightings: list[dict[str, Any]], *, include_reviewe
     candidates = []
     for sighting in latest.values():
         if (sighting["movement_state"] != "entry" or sighting["review_status"] != "confirmed"
-                or not sighting.get("evidence_id")):
+                or not sighting.get("evidence_id") or sighting.get("different_visit_driver")):
             continue
         reviewer = sighting.get("reviewed_by")
         if not reviewer or (
@@ -1707,7 +1708,9 @@ def _parking_gate_context(camera_entity_id: str, observed_at: datetime) -> list[
 def _verified_gate_arrivals(observed_at: datetime, *, include_reviewed_identity: bool = False) -> list[dict[str, Any]]:
     sightings = fetch_all(
         "SELECT m.known_vehicle_id,m.camera_name,m.observed_at,m.movement_state,m.license_plate,m.plate_confidence_pct,"
-        "m.review_status,m.reviewed_by,e.id evidence_id,k.display_name,k.license_plate registered_plate "
+        "m.review_status,m.reviewed_by,e.id evidence_id,k.display_name,k.license_plate registered_plate,"
+        "(m.edge_event_types LIKE '%%identity_source:confirmed_gate_visit%%' "
+        "AND NOT (m.staff_person_entity <=> k.person_entity)) AS different_visit_driver "
         "FROM estate_vehicle_movements m "
         "JOIN estate_security_cameras c ON c.estate_id=m.estate_id AND c.camera_entity_id=m.camera_entity_id "
         "JOIN estate_known_vehicles k ON k.estate_id=m.estate_id AND k.id=m.known_vehicle_id AND k.active=1 "
@@ -2021,6 +2024,51 @@ def _review_registered_vehicle(
     return candidates[0]
 
 
+def _confirm_gate_visit(
+    movement_id: str, payload: dict[str, Any], movement: str, category: str,
+    person_entity: str | None, staff: dict[str, Any] | None, review_actor: str,
+) -> dict[str, Any]:
+    estate = estate_id()
+    with transaction() as (_, cursor):
+        cursor.execute(
+            "SELECT * FROM estate_vehicle_movements WHERE estate_id=%s AND id=%s FOR UPDATE",
+            (estate, movement_id),
+        )
+        current = cursor.fetchone()
+        if not current:
+            raise HTTPException(404, "Vehicle movement not found")
+        if (movement not in {"entry", "exit"}
+                or current["observation_zone"] not in {"front_gate", "rear_gate"}
+                or not current.get("evidence_id") or not staff):
+            raise HTTPException(422, "Choose a person and an entry or exit for this gate frame.")
+        try:
+            tags = json.loads(current.get("edge_event_types") or "[]")
+        except (TypeError, ValueError):
+            tags = []
+        tags = tags if isinstance(tags, list) else []
+        selected_id = str(payload.get("known_vehicle_id") or "").strip() or None
+        if selected_id:
+            cursor.execute(
+                "SELECT id FROM estate_known_vehicles WHERE estate_id=%s AND id=%s AND active=1",
+                (estate, selected_id),
+            )
+            if not cursor.fetchone():
+                raise HTTPException(422, "Choose an active known vehicle or leave it blank.")
+        cursor.execute(
+            "UPDATE estate_vehicle_movements SET movement_state=%s,staff_person_entity=%s,staff_name=%s,"
+            "known_vehicle_id=%s,subject_category=%s,edge_event_types=%s,review_status='confirmed',"
+            "reviewed_by=%s,reviewed_at=NOW(6),review_notes=%s WHERE estate_id=%s AND id=%s",
+            (movement, person_entity, str(staff.get("name") or "")[:180] or None,
+             selected_id, category, json.dumps(tags if GATE_VISIT_REVIEW in tags else [*tags, GATE_VISIT_REVIEW]),
+             review_actor, str(payload.get("review_notes") or "")[:1000] or None, estate, movement_id),
+        )
+        audit(cursor, "review", "estate_vehicle_movement", movement_id,
+              {"status": "confirmed", "scope": "gate_visit"}, review_actor)
+
+    extend_evidence_review(str(current["evidence_id"]), "confirmed")
+    return {"saved": True, "id": movement_id, "known_vehicle_id": selected_id, "visit_only": True}
+
+
 @router.patch("/movements/{movement_id}", dependencies=[Depends(authorize_admin)])
 def update_vehicle_movement(movement_id: str, payload: dict[str, Any], request: Request) -> dict[str, Any]:
     review_status = str(payload.get("review_status") or "unreviewed")
@@ -2035,6 +2083,11 @@ def update_vehicle_movement(movement_id: str, payload: dict[str, Any], request: 
     tag_label = str(payload.get("tag_label") or "")[:180] or None
     staff_candidates = {row["person_entity"]: row for row in _staff_candidates()}
     review_actor = request_username(request)
+    if payload.get("confirm_visit_only") is True:
+        if review_status != "confirmed":
+            raise HTTPException(422, "Choose Confirm to save this gate visit.")
+        return _confirm_gate_visit(movement_id, payload, movement, category, person_entity,
+                                   staff_candidates.get(person_entity or ""), review_actor)
     estate = estate_id()
     plate_disputed = False
     with transaction() as (_, cursor):

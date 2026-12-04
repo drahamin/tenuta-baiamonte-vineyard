@@ -220,3 +220,35 @@ def test_confirmed_gate_passing_can_date_a_visit_without_starting_it():
     assert row["status"] == "vehicle"
     assert row["first_seen_at"] == passing["observed_at"].isoformat()
     assert row["arrived_at"] is None
+
+
+def test_confirmed_crossings_keep_both_camera_times_and_one_today_row():
+    def gate(person, minutes, movement, zone, vehicle):
+        return {**car(person, minutes, movement, zone, vehicle or f"visit:person.{person}"),
+                "known_vehicle_id": vehicle, "camera_name": zone,
+                "review_status": "confirmed"}
+
+    rear_arrival = {**gate("aldo", 301, "passing", "rear_gate", "one"), "gate_support": "entry"}
+    front_arrival = gate("aldo", 300, "entry", "front_gate", "one")
+    rear_only = gate("bruno", 273, "entry", "rear_gate", "two")
+    no_departure = gate("carla", 269, "entry", "rear_gate", None)
+    front_exit = gate("aldo", 161, "exit", "front_gate", "one")
+    rear_exit = {**gate("aldo", 160, "passing", "rear_gate", "one"), "gate_support": "exit"}
+    first_exit = gate("bruno", 31, "exit", "front_gate", "two")
+    second_exit = gate("bruno", 30, "exit", "front_gate", "two")
+    corroboration = {**gate("bruno", 29, "passing", "rear_gate", "two"), "gate_support": "exit"}
+    sightings = [rear_arrival, front_arrival, rear_only, no_departure, front_exit,
+                 rear_exit, first_exit, second_exit, corroboration, corroboration]
+    rows = project_presence(NOW, {}, {}, [], sightings)
+    assert len(rows) == 3
+    aldo, bruno, carla = (next(row for row in rows if row["name"] == name)
+                          for name in ("Aldo", "Bruno", "Carla"))
+    assert aldo["arrived_at"] == front_arrival["observed_at"].isoformat()
+    assert aldo["departed_at"] == front_exit["observed_at"].isoformat()
+    assert [item["camera"] for item in aldo["gate_evidence"]["arrival"]] == ["rear_gate", "front_gate"]
+    assert [item["camera"] for item in aldo["gate_evidence"]["departure"]] == ["front_gate", "rear_gate"]
+    assert bruno["arrived_at"] == rear_only["observed_at"].isoformat()
+    assert bruno["departed_at"] == first_exit["observed_at"].isoformat()
+    assert len(bruno["gate_evidence"]["departure"]) == 3
+    assert carla["arrived_at"] == no_departure["observed_at"].isoformat()
+    assert carla["departed_at"] is None

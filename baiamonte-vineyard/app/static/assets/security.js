@@ -348,6 +348,10 @@ async function openSecurityReview(id){
     syncReviewFeedback();
   };
   syncKnown();
+  const gateFrame=Boolean(row.evidence_id)&&['front_gate','rear_gate'].includes(row.observation_zone);
+  if((row.edge_event_types||[]).includes('identity_source:confirmed_gate_visit'))staffSelect.value=linkedPerson;
+  const visitButton=form.querySelector('[data-visit-only]');
+  visitButton.hidden=!gateFrame;
   renderParkingGateContext(form,row.gate_candidates);
   renderOtherVehicleReviews(form,row);
   const dialog=$('securityMovementDialog');
@@ -453,6 +457,8 @@ $('securityMovementForm')?.addEventListener('submit',async event=>{
   delete payload.id;
   payload.flagged=form.has('flagged');
   payload.confirm_vehicle_only=Boolean(button?.hasAttribute('data-vehicle-only'));
+  payload.confirm_visit_only=Boolean(button?.hasAttribute('data-visit-only'));
+  if(payload.confirm_visit_only)payload.review_status='confirmed';
   const buttons=[...fields.querySelectorAll('button[type="submit"]')];
   buttons.forEach(control=>control.disabled=true);
   if(message)message.textContent='Saving review…';
@@ -462,7 +468,7 @@ $('securityMovementForm')?.addEventListener('submit',async event=>{
       fields.elements.license_plate.value='';
       fields.querySelector('[data-vehicle-only]').hidden=true;
     }
-    const text=result.plate_disputed?'Vehicle confirmed. Plate reading kept in camera evidence.':'Review saved';
+    const text=result.visit_only?'Gate visit confirmed':result.plate_disputed?'Vehicle confirmed. Plate reading kept in camera evidence.':'Review saved';
     if(message)message.textContent=text;
     if($('securityOtherVehicles')?.hidden!==false)$('securityMovementDialog').close();
     toast(text);
