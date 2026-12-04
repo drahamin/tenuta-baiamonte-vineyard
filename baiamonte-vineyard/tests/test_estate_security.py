@@ -553,3 +553,42 @@ def test_gate_visit_review_can_confirm_an_unregistered_vehicle_without_learning(
     assert all("estate_known_vehicles" not in query for query, _ in statements)
     assert "identity_source:confirmed_gate_visit" in statements[1][1][5]
     assert retained == [("rear-frame", "confirmed")]
+
+
+def test_phone_location_request_uses_only_mapped_entitlement_and_throttles_repeats(monkeypatch):
+    from contextlib import nullcontext
+    from datetime import datetime, timezone
+
+    from app import intelligence
+    from app.domains import security
+    from starlette.requests import Request
+
+    recorded = []
+    sent = []
+
+    class Cursor:
+        def execute(self, query, params):
+            self.query = query
+
+        def fetchone(self):
+            return {"id": 1} if "FROM estates" in self.query or recorded else None
+
+    monkeypatch.setattr(security, "estate_id", lambda: "estate")
+    monkeypatch.setattr(security, "transaction", lambda: nullcontext((None, Cursor())))
+    monkeypatch.setattr(security, "audit", lambda *values: recorded.append(values))
+    monkeypatch.setattr(security, "_phone_review_context", lambda *_: (
+        "device_tracker.phone", "notify.verified_phone", datetime.now(timezone.utc),
+    ))
+    monkeypatch.setattr(security, "_phone_review_position", lambda *_: {"status": "waiting"})
+    monkeypatch.setattr(intelligence, "_ha_post", lambda path, body, **_: sent.append((path, body)) or [])
+    request = Request({"type": "http", "headers": []})
+    payload = {"person_entity": "person.worker", "entity_id": "notify.other_phone"}
+
+    assert security.request_review_phone_presence("sighting", payload, request) == {"status": "waiting"}
+    assert security.request_review_phone_presence("sighting", payload, request) == {"status": "waiting"}
+    assert sent == [("/services/notify/send_message",
+                     {"entity_id": "notify.verified_phone", "message": "request_location_update"})]
+    assert len(recorded) == 1
+    monkeypatch.setattr(security, "_phone_review_position", lambda *_: {"status": "on_site"})
+    assert security.request_review_phone_presence("sighting", payload, request) == {"status": "on_site"}
+    assert len(sent) == 1

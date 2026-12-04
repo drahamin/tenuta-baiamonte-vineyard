@@ -193,7 +193,7 @@ function setupReviewSaveFeedback(form,known){
     feedback=document.createElement('div');
     feedback.id='securityReviewSaveFeedback';
     feedback.className='security-review-save-feedback';
-    feedback.innerHTML='<p role="status" data-review-message></p><button class="secondary" type="submit" data-vehicle-only hidden>Confirm vehicle only</button>';
+    feedback.innerHTML='<p role="status" data-review-message></p><button class="secondary" type="submit" data-vehicle-only hidden>Confirm vehicle only</button><button class="secondary" type="button" data-request-phone hidden>Check phone GPS</button><p role="status" data-phone-status hidden></p>';
     form.querySelector('.dialog-actions').before(feedback);
   }
   const message=feedback.querySelector('[data-review-message]');
@@ -209,6 +209,48 @@ function setupReviewSaveFeedback(form,known){
   form.elements.license_plate.oninput=sync;
   form.elements.review_status.onchange=sync;
   sync();
+  return sync;
+}
+
+function setupPhonePresenceReview(form,row){
+  const people=form.elements.staff_person_entity;
+  const button=form.querySelector('[data-request-phone]');
+  const message=form.querySelector('[data-phone-status]');
+  const dialog=form.closest('dialog');
+  const scopedPeople=new Set(row.phone_presence_people||[]);
+  const sync=()=>{
+    button.hidden=!scopedPeople.has(people.value);
+    message.hidden=true;
+    button.disabled=false;
+  };
+  people.onchange=sync;
+  sync();
+  button.onclick=async()=>{
+    const selected=people.value;
+    const sameReview=()=>dialog.open&&form.elements.id.value===row.id&&people.value===selected;
+    const path=`api/v1/admin/security/movements/${encodeURIComponent(row.id)}/phone-presence`;
+    button.disabled=true;
+    message.hidden=false;
+    message.textContent='Checking the selected phone…';
+    try{
+      let result=await api(path,{method:'POST',body:JSON.stringify({person_entity:selected})});
+      for(let attempt=0;attempt<4&&result.status==='waiting'&&sameReview();attempt++){
+        message.textContent='Waiting for a fresh fix…';
+        await new Promise(resolve=>setTimeout(resolve,4000));
+        if(!sameReview())return;
+        result=await api(`${path}?person_entity=${encodeURIComponent(selected)}`,{cache:'no-store'});
+      }
+      if(sameReview()){
+        message.textContent=result.status==='on_site'?'Phone GPS confirms estate presence.'
+          :result.status==='away'?'The phone reported outside the estate. Review the camera evidence for the crossing.'
+          :'No qualifying fix received. Review this sighting using the camera evidence.';
+      }
+    }catch(error){
+      if(sameReview())message.textContent=error.message||'Phone request unavailable.';
+    }finally{
+      if(sameReview())button.disabled=false;
+    }
+  };
   return sync;
 }
 
@@ -340,16 +382,19 @@ async function openSecurityReview(id){
     form.elements.subject_category.value=vehicle.subject_category||'unknown';
   };
   const syncReviewFeedback=setupReviewSaveFeedback(form,known);
+  const syncPhoneReview=setupPhonePresenceReview(form,row);
   knownSelect.onchange=()=>{
     form.elements.tag_label.value='';
     staffSelect.value='';
     form.elements.subject_category.value='unknown';
     syncKnown();
     syncReviewFeedback();
+    syncPhoneReview();
   };
   syncKnown();
   const gateFrame=Boolean(row.evidence_id)&&['front_gate','rear_gate'].includes(row.observation_zone);
   if((row.edge_event_types||[]).includes('identity_source:confirmed_gate_visit'))staffSelect.value=linkedPerson;
+  syncPhoneReview();
   const visitButton=form.querySelector('[data-visit-only]');
   visitButton.hidden=!gateFrame;
   renderParkingGateContext(form,row.gate_candidates);

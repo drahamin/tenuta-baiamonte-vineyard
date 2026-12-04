@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from statistics import median
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, Header, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 
 from ..access import authorize, authorize_admin, has_finance_access
 from ..config import Settings, get_settings
@@ -34,7 +34,7 @@ from ..production_impact import adjust_production_forecasts
 from ..service import estate_id, json_ready
 from ..varietal_yield import variety_key
 from ..official_facts import official_pipeline_context
-from .display_presence import display_presence
+from .display_presence import _configured_phone_trackers, admin_phone_visit_times, display_presence
 from .harvest import latest_scouting_by_variety
 from .messaging import event_payload
 
@@ -189,6 +189,33 @@ def gui_estate_presence(response: Response) -> dict[str, Any]:
     """Use the TV presence projection for the authenticated Today card."""
     response.headers["Cache-Control"] = "private, no-store"
     return display_presence()
+
+
+@router.get("/api/v1/admin/people/{person_entity}/visit-time", dependencies=[Depends(authorize_admin)])
+def person_visit_time(person_entity: str, response: Response, day: date | None = None) -> dict[str, Any]:
+    from ..access import people_profiles
+    from ..intelligence import cached_home_assistant_directory
+
+    response.headers["Cache-Control"] = "private, no-store"
+    snapshot = cached_home_assistant_directory()
+    profile = people_profiles().get(person_entity) or {}
+    state = snapshot["states"].get(person_entity) or {}
+    blocked = snapshot["local_only_user_ids"]
+    if profile.get("ha_user_id") in blocked or (state.get("attributes") or {}).get("user_id") in blocked:
+        raise HTTPException(404, "No linked GPS phone.")
+    tracker = _configured_phone_trackers("presence_gps_phone_trackers", set()).get(person_entity)
+    if not tracker:
+        return {"available": False, "reason": "No verified GPS phone linked."}
+    now = datetime.now(timezone.utc)
+    today = now.astimezone(ZoneInfo("Europe/Rome")).date()
+    day = day or today
+    if not today - timedelta(days=60) <= day <= today:
+        raise HTTPException(422, "Select a day within the last 60 days.")
+    try:
+        result = admin_phone_visit_times(tracker, day, int(now.timestamp() // 60))
+    except (OSError, ValueError):
+        return {"available": False, "reason": "Home Assistant GPS history is unavailable."}
+    return {"available": True, **result}
 
 
 @router.get("/api/display-data", dependencies=[Depends(authorize)])

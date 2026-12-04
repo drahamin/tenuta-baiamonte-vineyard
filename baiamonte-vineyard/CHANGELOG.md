@@ -1,3 +1,10 @@
+## 1.11.202
+
+- Check a linked phone’s estate presence from a recent gate review, requesting a fresh fix only when needed.
+- Accept Wi-Fi evidence from linked phone SSID sensors when they report an exact configured estate network.
+- Load Admin People separately from Payroll and show observed GPS time at tracked sites.
+- Load the person map on demand with street and satellite layers, a built-in marker, and an exact pin link.
+
 ## 1.11.201
 
 - Confirm on-site presence from fresh, accurate GPS fixes that fit inside the configured estate boundary.
