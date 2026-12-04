@@ -1,3 +1,7 @@
+## 1.11.200
+
+- Use a configured gate exit and quiet period to show likely departures, with fresh linked Wi-Fi phone evidence shown separately.
+
 ## 1.11.199
 
 - Confirm gate visits independently of the known-vehicle roster and show linked camera times on Today.

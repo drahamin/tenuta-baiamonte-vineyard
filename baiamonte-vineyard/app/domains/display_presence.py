@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 from PIL import Image, ImageOps
 
 from ..access import people_profiles
+from ..config import runtime_option
 from ..db import fetch_all
 from ..ha_auth import home_assistant_token
 from ..intelligence import (
@@ -48,6 +49,7 @@ CAMERA_RECENT = timedelta(minutes=25)
 PARKING_RECENT = timedelta(minutes=45)
 GATE_RECENT = timedelta(minutes=90)
 GATE_CROSSING_WINDOW = timedelta(minutes=3)
+QUIET_AFTER_EXIT = timedelta(minutes=30)
 CACHE_SECONDS = 45
 _cache_lock = threading.Lock()
 _cached_payload = (0.0, None)
@@ -268,7 +270,11 @@ def _gate_crossing(rows: list[tuple[datetime, dict]], direction: str) -> tuple[d
     return None, []
 
 
-def project_presence(now: datetime, profiles: dict, states: dict, people: list[dict], cars: list[dict]) -> list[dict]:
+def project_presence(
+    now: datetime, profiles: dict, states: dict, people: list[dict], cars: list[dict], *,
+    site_activity: tuple = (), quiet_departure_people: tuple[str, str] | None = None,
+    wifi_phone_trackers: dict[str, str] | None = None,
+) -> list[dict]:
     day = now.astimezone(ROME).date()
     latest_people = {}
     day_spans: dict[str, tuple[datetime, datetime]] = {}
@@ -348,8 +354,36 @@ def project_presence(now: datetime, profiles: dict, states: dict, people: list[d
         if movement != "exit" and now - observed <= limit and (not prior or observed > prior[0]):
             active_cars[entity] = (observed, row)
 
+    wifi_connections = {}
+    for entity, tracker_id in (wifi_phone_trackers or {}).items():
+        tracker = states.get(tracker_id) or {}
+        if (tracker.get("attributes") or {}).get("source_type") != "router" or tracker.get("state") != "home":
+            continue
+        reported = _utc(tracker.get("last_reported") or tracker.get("last_updated"))
+        if reported and timedelta(0) <= now - reported <= LOCATION_RECENT:
+            wifi_connections[entity] = (reported, _utc(tracker.get("last_changed")) or reported)
+
+    companion, last_out = quiet_departure_people or ("", "")
+    last_out_exit, exit_evidence = _gate_crossing(gate_crossings.get(last_out, []), "exit")
+    quiet_departure = None
+    if last_out_exit:
+        exit_finished = max((_utc(item["at"]) for item in exit_evidence), default=last_out_exit)
+        last_other_activity = max((
+            last_out_exit,
+            *(span[1] for entity, span in day_spans.items() if entity != last_out),
+            *(entry[0] for entity, entry in today_cars.items() if entity != last_out),
+            *(at for activity in site_activity if (at := _utc(activity)) and at <= now),
+            *(connection[0] for entity, connection in wifi_connections.items() if entity in {companion, last_out}),
+        ))
+        if (last_other_activity == last_out_exit and day_spans[last_out][1] <= exit_finished
+                and now - exit_finished >= QUIET_AFTER_EXIT):
+            quiet_departure = last_out_exit
+    last_out_name = ((profiles.get(last_out) or {}).get("name")
+                     or ((states.get(last_out) or {}).get("attributes") or {}).get("friendly_name")
+                     or last_out.removeprefix("person.").replace("_", " ").title()).split()
+
     # Only established estate identities or HA Persons with an assigned tracker.
-    candidates = set(profiles) | set(latest_people) | {entity for entity, _ in latest_cars}
+    candidates = set(profiles) | set(latest_people) | set(wifi_connections) | {entity for entity, _ in latest_cars}
     candidates.update(entity for entity, state in states.items() if (state.get("attributes") or {}).get("source"))
     rows = []
     for entity in candidates:
@@ -360,6 +394,11 @@ def project_presence(now: datetime, profiles: dict, states: dict, people: list[d
         attrs = state.get("attributes") or {}
         car = active_cars.get(entity) or today_cars.get(entity)
         person = latest_people.get(entity)
+        crossings = gate_crossings.get(entity, [])
+        arrived, arrival_evidence = _gate_crossing(crossings, "entry")
+        departed, departure_evidence = _gate_crossing(crossings, "exit")
+        parking = parking_times.get(entity, {})
+        span = day_spans.get(entity)
         source = str(attrs.get("source") or "")
         tracker_ids = (source, *CONFIGURED_TRACKERS.get(entity, ()), *(attrs.get("device_trackers") or ()))
         tracker = states.get(source) or {}
@@ -376,6 +415,7 @@ def project_presence(now: datetime, profiles: dict, states: dict, people: list[d
                     break
         location = current_home_assistant_presence(location_state)
         changed = _utc(location_state.get("last_changed"))
+        wifi = wifi_connections.get(entity)
         name = str(profile.get("name") or attrs.get("friendly_name") or (car and car[1].get("person_name"))
                    or entity.removeprefix("person.").replace("_", " ").title()).strip()
         name = re.sub(r"\s+\([^()]+\)$", "", name)
@@ -383,8 +423,17 @@ def project_presence(now: datetime, profiles: dict, states: dict, people: list[d
         recent_person = person and now - person[0] <= CAMERA_RECENT and (
             location != "away" or (changed is not None and person[0] > changed)
         )
-        if location == "on_site":
+        assumed_departure = (
+            quiet_departure if entity == companion and quiet_departure
+            and span and span[1] <= quiet_departure and not departed and not parking.get("exit")
+            and location != "on_site" else None
+        )
+        if wifi:
+            status, observed = "on_site", wifi[1]
+        elif location == "on_site":
             status, observed = "on_site", changed or now
+        elif assumed_departure:
+            status, observed = "earlier_inferred_exit", span[1]
         elif recent_person and person[1].get("observation_zone") not in {"front_gate", "rear_gate", None, ""}:
             status, observed = "recent_person", person[0]
         elif entity in active_cars:
@@ -402,24 +451,23 @@ def project_presence(now: datetime, profiles: dict, states: dict, people: list[d
         if car and status != "earlier_person" and (entity in active_cars or status.startswith("earlier")):
             vehicle = " ".join(str(car[1].get(key) or "").strip() for key in ("vehicle_make", "vehicle_model")).strip()[:42]
         eufy = bool(person and person[1].get("source_kind") in {"eufy_edge", "eufy_familiar_person"})
-        crossings = gate_crossings.get(entity, [])
-        arrived, arrival_evidence = _gate_crossing(crossings, "entry")
-        departed, departure_evidence = _gate_crossing(crossings, "exit")
-        parking = parking_times.get(entity, {})
-        span = day_spans.get(entity)
         primary = bool(primary_car and entity == primary_car[1][0])
         rows.append({"name": name, "status": status, "at": observed.isoformat(), "vehicle": vehicle,
                      "picture_path": attrs.get("entity_picture"), "eufy_sightings": counts.get(entity, 0),
                      "eufy": eufy and status in {"recent_person", "earlier_person"},
                      "arrived_at": arrived.isoformat() if arrived else None,
                      "departed_at": departed.isoformat() if departed else None,
+                     "inferred_departed_at": assumed_departure.isoformat() if assumed_departure else None,
+                     "inferred_departed_with": last_out_name[0] if assumed_departure and last_out_name else None,
+                     "wifi_connected_at": wifi[1].isoformat() if wifi else None,
                      "gate_evidence": {"arrival": arrival_evidence, "departure": departure_evidence},
                      "parking_arrived_at": parking["entry"].isoformat() if "entry" in parking else None,
                      "parking_departed_at": parking["exit"].isoformat() if "exit" in parking else None,
                      "primary_vehicle": primary,
                      "first_seen_at": span[0].isoformat() if span else None,
                      "last_seen_at": span[1].isoformat() if span else None})
-    rank = {"on_site": 0, "recent_person": 1, "vehicle": 2, "earlier_person": 3, "earlier_vehicle": 3, "earlier_exit": 3}
+    rank = {"on_site": 0, "recent_person": 1, "vehicle": 2, "earlier_person": 3, "earlier_vehicle": 3,
+            "earlier_exit": 3, "earlier_inferred_exit": 3}
     return sorted(rows, key=lambda row: (not row["primary_vehicle"], rank[row["status"]], -datetime.fromisoformat(row["at"]).timestamp(), row["name"]))
 
 
@@ -447,10 +495,24 @@ def display_presence() -> dict:
         roster = [{**profile, "person_entity": entity} for entity, profile in directory.items() if entity not in hidden]
         cameras = [_camera_row(item, snapshot) for entity, item in snapshot.items() if entity.startswith("camera.")]
         people.extend(_named_eufy_sightings(now, cameras, roster, camera_events))
+        departure_people = tuple(str(runtime_option("presence_quiet_departure_people", "")).split(","))
+        departure_pair = departure_people if (
+            len(departure_people) == 2 and len(set(departure_people)) == 2
+            and all(PERSON_ID.fullmatch(entity) and entity not in hidden for entity in departure_people)
+        ) else None
+        wifi_links = {}
+        for link in str(runtime_option("presence_wifi_phone_trackers", "")).split(","):
+            entity, _, tracker = link.partition("=")
+            if (PERSON_ID.fullmatch(entity) and entity not in hidden
+                    and re.fullmatch(r"device_tracker\.[a-z0-9_]+", tracker)):
+                wifi_links[entity] = tracker
         rows = project_presence(now, {key: value for key, value in profiles.items() if key not in hidden},
                                 {key: value for key, value in states.items() if key not in hidden},
                                 [row for row in people if row["person_entity"] not in hidden],
-                                [row for row in cars if row["person_entity"] not in hidden])
+                                [row for row in cars if row["person_entity"] not in hidden],
+                                site_activity=tuple(row["detected_at"] for row in camera_events
+                                                    if row.get("review_status") != "dismissed"),
+                                quiet_departure_people=departure_pair, wifi_phone_trackers=wifi_links)
         groups = {"current": [], "earlier": []}
         counts = {"current": 0, "earlier": 0}
         for row in rows:

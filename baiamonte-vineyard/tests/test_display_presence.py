@@ -252,3 +252,42 @@ def test_confirmed_crossings_keep_both_camera_times_and_one_today_row():
     assert len(bruno["gate_evidence"]["departure"]) == 3
     assert carla["arrived_at"] == no_departure["observed_at"].isoformat()
     assert carla["departed_at"] is None
+
+
+def test_companion_likely_left_after_quiet_period_with_no_later_activity():
+    arrival = car("worker", 180, "entry", "rear_gate", "ape")
+    lead_exit = {**car("lead", 45, "exit", "front_gate"), "known_vehicle_id": "golf"}
+    rear_support = {**car("lead", 43, "passing", "rear_gate"), "known_vehicle_id": "golf",
+                    "camera_name": "Rear Gate", "review_status": "confirmed", "gate_support": "exit"}
+    parking = car("worker", 42, vehicle_id="ape")
+    worker_exit = car("worker", 48, "exit", "rear_gate", "ape")
+    cars = [arrival, lead_exit, rear_support]
+
+    def worker(now=NOW, views=cars, people=(), activity=(), states=None):
+        return next(row for row in project_presence(now, {}, states or {}, list(people), views, site_activity=activity,
+                                         quiet_departure_people=("person.worker", "person.lead"),
+                                         wifi_phone_trackers={"person.worker": "device_tracker.phone"})
+                    if row["name"] == "Worker")
+
+    inferred = worker()
+    assert inferred["status"] == "earlier_inferred_exit"
+    assert inferred["inferred_departed_at"] == lead_exit["observed_at"].isoformat()
+    assert inferred["departed_at"] is None
+    assert inferred["last_seen_at"] == arrival["observed_at"].isoformat()
+    assert not worker(NOW - timedelta(minutes=14))["inferred_departed_at"]
+    assert not worker(views=[*cars, parking])["inferred_departed_at"]
+    assert not worker(people=[sighting("worker", 42)])["inferred_departed_at"]
+    assert not worker(activity=(NOW - timedelta(minutes=42),))["inferred_departed_at"]
+    phone = {"state": "home", "attributes": {"source_type": "router"}, "last_reported": NOW,
+             "last_changed": NOW - timedelta(minutes=42)}
+    current = worker(states={"device_tracker.phone": phone})
+    assert current["status"] == "on_site"
+    assert current["wifi_connected_at"] == phone["last_changed"].isoformat()
+    assert current["inferred_departed_at"] is None
+    gps = {**phone, "attributes": {"source_type": "gps"}}
+    assert worker(states={"device_tracker.phone": gps})["wifi_connected_at"] is None
+    stale = {**phone, "last_reported": NOW - timedelta(hours=3)}
+    assert worker(states={"device_tracker.phone": stale})["wifi_connected_at"] is None
+    confirmed = worker(views=[*cars, worker_exit])
+    assert confirmed["departed_at"] == worker_exit["observed_at"].isoformat()
+    assert confirmed["inferred_departed_at"] is None
