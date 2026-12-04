@@ -767,20 +767,10 @@ def _reviewed_parking_references(
             if (not views and len(references) >= 4) or (prefer_variety and direction in directions.get(vehicle_id, set())):
                 continue
             seen.add(evidence_id)
-            retained = read_camera_evidence(evidence_id)
-            if not retained:
+            sample = _parking_reference_image(evidence_id)
+            if not sample:
                 continue
-            try:
-                with Image.open(io.BytesIO(retained[1])) as image:
-                    if image.width < 40 or image.height < 16:
-                        continue
-                    sample = image.convert("RGB")
-                    sample.thumbnail((512, 512), Image.Resampling.LANCZOS)
-                    output = io.BytesIO()
-                    sample.save(output, format="JPEG", quality=90)
-            except (ValueError, OSError):
-                continue
-            references.setdefault(vehicle_id, []).append(output.getvalue())
+            references.setdefault(vehicle_id, []).append(sample)
             directions.setdefault(vehicle_id, set()).add(direction)
     return references
 
@@ -788,6 +778,60 @@ def _reviewed_parking_references(
 _REFERENCE_FEATURES = {"wheel design", "window outline", "lamp outline", "bumper detail", "grille detail",
                        "mirror detail", "door trim", "roof fittings", "visible badge", "distinctive mark"}
 
+
+
+def _parking_reference_image(evidence_id: str) -> bytes | None:
+    retained = read_camera_evidence(evidence_id)
+    if not retained:
+        return None
+    try:
+        with Image.open(io.BytesIO(retained[1])) as image:
+            if image.width < 40 or image.height < 16:
+                return None
+            sample = image.convert("RGB")
+            sample.thumbnail((512, 512), Image.Resampling.LANCZOS)
+            output = io.BytesIO()
+            sample.save(output, format="JPEG", quality=90)
+            return output.getvalue()
+    except (ValueError, OSError):
+        return None
+
+
+def _parking_visit_references(
+    camera: str, arrivals: list[dict[str, Any]], observed_at: datetime,
+) -> dict[str, list[bytes]]:
+    """Use confirmed crops from the current visit without learning from carried matches."""
+    if not arrivals:
+        return {}
+    bounds = " OR ".join("(m.known_vehicle_id=%s AND m.observed_at>=%s)" for _ in arrivals)
+    arrival_params = tuple(
+        value for item in arrivals
+        for value in (item["known_vehicle_id"], item["observed_at"].astimezone(timezone.utc).replace(tzinfo=None))
+    )
+    candidates = fetch_all(
+        "WITH anchored AS (SELECT m.known_vehicle_id,m.evidence_id,"
+        "ROW_NUMBER() OVER (PARTITION BY m.known_vehicle_id ORDER BY m.observed_at DESC,m.id) AS rank_in_visit "
+        "FROM estate_vehicle_movements m "
+        "JOIN worker_camera_evidence e ON e.estate_id=m.estate_id AND e.id=m.evidence_id "
+        "WHERE m.estate_id=%s AND m.camera_entity_id=%s AND m.observed_at<%s "
+        "AND m.movement_state='parked' AND m.review_status='confirmed' "
+        "AND m.reviewed_by IS NOT NULL AND m.reviewed_by NOT IN ('','parking_evidence_reconciliation') "
+        "AND (LEFT(m.reviewed_by,10)<>'automatic_' OR m.reviewed_by IN ('automatic_known_vehicle','automatic_parking_repeat')) "
+        "AND COALESCE(m.edge_event_types,'[]') NOT LIKE '%%identity_source:parking_visit_repeat%%' "
+        "AND e.camera_entity_id=m.camera_entity_id AND e.source_kind='security_vehicle_crop' "
+        "AND (e.legal_hold=1 OR e.retention_until>UTC_TIMESTAMP()) "
+        "AND NOT EXISTS (SELECT 1 FROM estate_vehicle_movements conflicting "
+        "WHERE conflicting.estate_id=m.estate_id AND conflicting.evidence_id=m.evidence_id "
+        "AND conflicting.review_status='confirmed' AND conflicting.known_vehicle_id<>m.known_vehicle_id) "
+        f"AND ({bounds})) "
+        "SELECT known_vehicle_id,evidence_id FROM anchored WHERE rank_in_visit<=2 ORDER BY rank_in_visit",
+        (estate_id(), camera, observed_at, *arrival_params),
+    )
+    references: dict[str, list[bytes]] = {}
+    for candidate in candidates:
+        if sample := _parking_reference_image(str(candidate["evidence_id"])):
+            references.setdefault(str(candidate["known_vehicle_id"]), []).append(sample)
+    return references
 
 def _read_parking_appearances(
     crops: dict[int, bytes], references: dict[str, list[bytes]],
@@ -899,6 +943,21 @@ def _parking_crop_repeats(
             matches[index] = vehicle_id
     return {index: vehicle_id for index, vehicle_id in matches.items() if list(matches.values()).count(vehicle_id) == 1}
 
+
+
+def _parking_visit_matches(
+    crops: dict[int, bytes], references: dict[str, list[bytes]], visit_refs: dict[str, list[bytes]],
+    repeats: dict[int, str],
+) -> dict[int, str]:
+    comparison = dict(references)
+    for vehicle_id, images in visit_refs.items():
+        comparison[vehicle_id] = comparison.get(vehicle_id, []) + images
+    matches = _parking_crop_repeats(_parking_crop_scores(crops, comparison), set(visit_refs))
+    already_matched = set(repeats.values())
+    return {
+        index: vehicle_id for index, vehicle_id in matches.items()
+        if index not in repeats and vehicle_id in visit_refs and vehicle_id not in already_matched
+    }
 
 def _suggest_parking_matches(
     rows: list[dict[str, Any]], appearances: dict[int, dict[str, Any]], known: list[dict[str, Any]],
@@ -1090,14 +1149,23 @@ def _save_vehicle_frame(
         recent_references = (
             _reviewed_parking_references(camera, known_ids, observed_at, samples_per_vehicle=4) if crops else {}
         )
-        gate_arrivals = {str(item["known_vehicle_id"]) for item in _verified_gate_arrivals(observed_at, include_reviewed_identity=True)} if crops else set()
-        crop_scores = _parking_crop_scores({
+        arrivals = _verified_gate_arrivals(observed_at, include_reviewed_identity=True) if crops else []
+        gate_arrivals = {str(item["known_vehicle_id"]) for item in arrivals}
+        eligible_crops = {
             index: crop for index, crop in crops.items() if rows[index].get("movement_state") == "parked"
             and not rows[index].get("_exact_plate_identity") and not (
                 _review_plate_key(rows[index].get("license_plate")) and _percent(rows[index].get("plate_confidence")) >= 70
             )
-        }, recent_references)
+        }
+        crop_scores = _parking_crop_scores(eligible_crops, recent_references)
         repeats = _parking_crop_repeats(crop_scores, gate_arrivals)
+        if len(repeats) < len(eligible_crops) and gate_arrivals - set(repeats.values()):
+            visit_refs = _parking_visit_references(camera, arrivals, observed_at)
+            if visit_refs:
+                visit_matches = _parking_visit_matches(eligible_crops, recent_references, visit_refs, repeats)
+                repeats.update(visit_matches)
+                for index in visit_matches:
+                    rows[index]["_parking_visit_repeat"] = True
         remaining = {index: crop for index, crop in crops.items() if index not in repeats}
         references = {}
         if remaining:
@@ -1221,6 +1289,8 @@ def _save_vehicle_frame(
                 event_types.append("identity_source:reviewed_vehicle_reference")
             if row.get("_parking_crop_repeat"):
                 event_types.append("identity_source:parking_crop_repeat")
+            if row.get("_parking_visit_repeat") and reviewer == "automatic_parking_repeat":
+                event_types.append("identity_source:parking_visit_repeat")
             if row.get("_parking_reference_agreement") and reviewer == "automatic_parking_repeat":
                 event_types.append("identity_source:parking_reference_agreement")
             if parking and known_vehicle_id in gate_arrivals:
