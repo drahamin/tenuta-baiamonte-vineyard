@@ -499,3 +499,28 @@ def test_review_loads_sibling_detections_from_the_exact_camera_capture(monkeypat
 
     monkeypatch.setattr(security, "fetch_all", lambda *_: [first, {**second, "vehicle_index": 0}])
     assert security._other_vehicles_in_frame(row) == []
+
+
+def test_reviewed_gate_identity_can_support_parking_without_treating_it_as_a_plate_read():
+    from datetime import datetime
+    from app.domains.security import _parking_gate_candidates
+
+    entry = dict(known_vehicle_id="opel", movement_state="entry", review_status="confirmed",
+                 reviewed_by="operator", observed_at=datetime(2026, 12, 4, 8),
+                 evidence_id="frame", display_name="Opel", camera_name="Gate", registered_plate="AB123CD")
+    assert _parking_gate_candidates([entry]) == []
+    assert [row["known_vehicle_id"] for row in _parking_gate_candidates([entry], include_reviewed_identity=True)] == ["opel"]
+    assert _parking_gate_candidates([{**entry, "reviewed_by": "automatic_known_vehicle"}], include_reviewed_identity=True) == []
+    assert _parking_gate_candidates([{**entry, "movement_state": "exit"}, entry], include_reviewed_identity=True) == []
+
+
+def test_exact_duplicate_confirmed_gate_crossings_display_once():
+    from app.domains.security import _distinct_confirmed_gate_crossings
+
+    a = dict(id="first", camera_entity_id="camera.gate", known_vehicle_id="opel",
+             observed_at="2026-12-04T13:26:58Z", review_status="confirmed",
+             observation_zone="front_gate", movement_state="exit")
+    duplicate = {**a, "id": "duplicate"}
+    different_car = {**a, "id": "different_car", "known_vehicle_id": "golf"}
+    unreviewed = {**a, "id": "unreviewed", "review_status": "unreviewed"}
+    assert _distinct_confirmed_gate_crossings([a, duplicate, different_car, unreviewed]) == [a, different_car, unreviewed]

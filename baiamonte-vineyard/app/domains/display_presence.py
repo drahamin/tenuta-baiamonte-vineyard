@@ -139,7 +139,10 @@ def _presence_rows(now: datetime) -> tuple[list[dict], list[dict], list[dict]]:
         "JOIN estate_known_vehicles k ON k.estate_id=m.estate_id AND k.id=m.known_vehicle_id AND k.active=1 "
         "LEFT JOIN estate_security_cameras c ON c.estate_id=m.estate_id AND c.camera_entity_id=m.camera_entity_id "
         "WHERE m.estate_id=%s AND m.observed_at BETWEEN %s AND %s AND k.person_entity IS NOT NULL "
-        "AND (m.movement_state='parked' OR (m.movement_state IN ('entry','exit') "
+        "AND (m.movement_state='parked' "
+        "OR (m.movement_state='passing' AND m.review_status='confirmed' "
+        "AND m.observation_zone IN ('front_gate','rear_gate') AND c.source_role IN ('entry_exit','doorbell')) "
+        "OR (m.movement_state IN ('entry','exit') "
         "AND ((c.source_role IN ('entry_exit','doorbell') AND c.direction_rule<>'none') "
         "OR (m.observation_zone='main_parking' AND m.review_status='confirmed' "
         "AND m.edge_event_types LIKE '%%timestamp_source:owner_confirmed_recording%%')))) "
@@ -257,6 +260,13 @@ def project_presence(now: datetime, profiles: dict, states: dict, people: list[d
             continue
         movement, zone = row.get("movement_state"), row.get("observation_zone")
         is_gate = zone in {"front_gate", "rear_gate"}
+        if movement == "passing":
+            # A confirmed gate sighting can date a visit established separately.
+            if is_gate and row.get("review_status") == "confirmed" and observed.astimezone(ROME).date() == day:
+                entity = row.get("person_entity")
+                first, last = day_spans.get(entity, (observed, observed))
+                day_spans[entity] = (min(first, observed), max(last, observed))
+            continue
         confirmed_parking = bool(row.get("confirmed_parking_time"))
         if movement in {"entry", "exit"} and not (is_gate or confirmed_parking):
             continue

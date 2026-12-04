@@ -1090,7 +1090,7 @@ def _save_vehicle_frame(
         recent_references = (
             _reviewed_parking_references(camera, known_ids, observed_at, samples_per_vehicle=4) if crops else {}
         )
-        gate_arrivals = {str(item["known_vehicle_id"]) for item in _verified_gate_arrivals(observed_at)} if crops else set()
+        gate_arrivals = {str(item["known_vehicle_id"]) for item in _verified_gate_arrivals(observed_at, include_reviewed_identity=True)} if crops else set()
         crop_scores = _parking_crop_scores({
             index: crop for index, crop in crops.items() if rows[index].get("movement_state") == "parked"
             and not rows[index].get("_exact_plate_identity") and not (
@@ -1527,9 +1527,9 @@ def _recent_recognized_sightings(selected_day: date) -> list[dict[str, Any]]:
     vehicles = fetch_all(
         "SELECT id,staff_person_entity,staff_name,camera_entity_id,camera_name,observation_zone,observed_at,"
         "staff_match_confidence_pct,confidence_pct,review_status,review_notes,tag_label,vehicle_type,vehicle_color,vehicle_make,vehicle_model,"
-        "movement_state,license_plate,subject_category,flagged,flag_reason,evidence_id "
+        "movement_state,license_plate,subject_category,flagged,flag_reason,evidence_id,known_vehicle_id "
         "FROM estate_vehicle_movements WHERE estate_id=%s AND observed_at BETWEEN %s AND %s "
-        "AND review_status<>'rejected' AND staff_person_entity IS NOT NULL ORDER BY observed_at DESC LIMIT 250",
+        "AND review_status<>'rejected' AND staff_person_entity IS NOT NULL ORDER BY observed_at DESC,reviewed_at DESC,id LIMIT 250",
         (estate_id(), start, end),
     )
     sightings: list[dict[str, Any]] = []
@@ -1553,7 +1553,7 @@ def _recent_recognized_sightings(selected_day: date) -> list[dict[str, Any]]:
             "source_kind": row.get("source_kind"), "source_label": "Familiar-person detection",
             "confidence_pct": confidence, "review_status": row.get("review_status"),
         })
-    for row in vehicles:
+    for row in _distinct_confirmed_gate_crossings(vehicles):
         observed = row.get("observed_at")
         if isinstance(observed, datetime):
             observed = observed.replace(tzinfo=timezone.utc).astimezone(ROME)
@@ -1592,13 +1592,19 @@ def _gate_sighting_counts(movements: list[dict[str, Any]], sources: list[dict[st
     }
 
 
-def _parking_gate_candidates(sightings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _parking_gate_candidates(sightings: list[dict[str, Any]], *, include_reviewed_identity: bool = False) -> list[dict[str, Any]]:
     """List compatible gate arrivals for review only, ordered by latest entry."""
     latest = {}
     for sighting in sightings:
         plate = _plate_pattern(_plate(sighting.get("license_plate")))
         registered = _plate_pattern(_plate(sighting.get("registered_plate")))
-        if plate and plate == registered:
+        reviewer = str(sighting.get("reviewed_by") or "")
+        reviewed_identity = (
+            include_reviewed_identity and not plate and bool(registered) and bool(reviewer)
+            and not reviewer.startswith("automatic_") and reviewer != "parking_evidence_reconciliation"
+            and sighting.get("review_status") == "confirmed"
+        )
+        if (plate and plate == registered) or reviewed_identity:
             latest.setdefault(sighting["known_vehicle_id"], sighting)
 
     candidates = []
@@ -1628,7 +1634,7 @@ def _parking_gate_context(camera_entity_id: str, observed_at: datetime) -> list[
     return _verified_gate_arrivals(observed_at)
 
 
-def _verified_gate_arrivals(observed_at: datetime) -> list[dict[str, Any]]:
+def _verified_gate_arrivals(observed_at: datetime, *, include_reviewed_identity: bool = False) -> list[dict[str, Any]]:
     sightings = fetch_all(
         "SELECT m.known_vehicle_id,m.camera_name,m.observed_at,m.movement_state,m.license_plate,m.plate_confidence_pct,"
         "m.review_status,m.reviewed_by,e.id evidence_id,k.display_name,k.license_plate registered_plate "
@@ -1639,11 +1645,28 @@ def _verified_gate_arrivals(observed_at: datetime) -> list[dict[str, Any]]:
         "AND (e.legal_hold=1 OR e.retention_until>UTC_TIMESTAMP()) "
         "WHERE m.estate_id=%s AND m.observed_at BETWEEN %s AND %s AND m.review_status<>'rejected' "
         "AND c.source_role IN ('entry_exit','doorbell') AND c.direction_rule<>'none' "
-        "AND m.movement_state IN ('entry','exit') AND m.license_plate IS NOT NULL AND k.license_plate IS NOT NULL "
+        "AND m.movement_state IN ('entry','exit') AND k.license_plate IS NOT NULL "
+        "AND (m.license_plate IS NOT NULL OR (%s AND m.review_status='confirmed')) "
         "ORDER BY m.observed_at DESC,(m.movement_state='exit') DESC,m.id LIMIT 150",
-        (estate_id(), observed_at - timedelta(hours=12), observed_at),
+        (estate_id(), observed_at - timedelta(hours=12), observed_at, include_reviewed_identity),
     )
-    return _parking_gate_candidates(sightings)
+    return _parking_gate_candidates(sightings, include_reviewed_identity=include_reviewed_identity)
+
+
+def _distinct_confirmed_gate_crossings(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Display one confirmed crossing per known vehicle and camera capture."""
+    seen = set()
+    distinct = []
+    for row in rows:
+        if (row.get("review_status") == "confirmed" and row.get("known_vehicle_id")
+                and row.get("observation_zone") in {"front_gate", "rear_gate"}
+                and row.get("movement_state") in {"entry", "exit"} and row.get("observed_at")):
+            key = (row.get("camera_entity_id"), row["known_vehicle_id"], row["movement_state"], row["observed_at"])
+            if key in seen:
+                continue
+            seen.add(key)
+        distinct.append(row)
+    return distinct
 
 
 def _security_review_groups(rows: list[dict[str, Any]]) -> list[list[str]]:
@@ -1696,7 +1719,7 @@ def security_dashboard(response: Response, day: date | None = None) -> dict[str,
         "SELECT id,camera_entity_id,camera_name,observation_zone,observed_at,movement_state,front_direction,vehicle_type,vehicle_make,vehicle_model,"
         "vehicle_color,license_plate,plate_country,plate_confidence_pct,staff_person_entity,staff_name,staff_match_confidence_pct,subject_category,"
         "known_vehicle_id,tag_label,flagged,flag_reason,confidence_pct,evidence_id,review_status,reviewed_by,reviewed_at,review_notes,edge_event_types "
-        "FROM estate_vehicle_movements WHERE estate_id=%s AND observed_at BETWEEN %s AND %s ORDER BY observed_at DESC LIMIT 500",
+        "FROM estate_vehicle_movements WHERE estate_id=%s AND observed_at BETWEEN %s AND %s ORDER BY observed_at DESC,reviewed_at DESC,id LIMIT 500",
         (estate_id(), start, end),
     )
     for row in rows:
@@ -1707,6 +1730,7 @@ def security_dashboard(response: Response, day: date | None = None) -> dict[str,
         observed = row.get("observed_at")
         if isinstance(observed, datetime):
             row["observed_at"] = observed.replace(tzinfo=timezone.utc).astimezone(ROME)
+    rows = _distinct_confirmed_gate_crossings(rows)
     review_groups = _security_review_groups(rows)
     gate_rows = [row for row in rows if row.get("observation_zone") in {"front_gate", "rear_gate"}
                  and row.get("review_status") != "rejected"]

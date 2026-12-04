@@ -1,3 +1,7 @@
+## 1.11.197
+
+- Use reviewed gate identifications to corroborate parking matches, preserve confirmed passing times, and collapse exact duplicate gate crossings in Security.
+
 ## 1.11.196
 
 - Keep the weather forecast, seasonal guidance, and next decision readable on the TV Today page.
