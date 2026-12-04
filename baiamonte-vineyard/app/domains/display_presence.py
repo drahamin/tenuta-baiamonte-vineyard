@@ -8,6 +8,7 @@ from functools import lru_cache
 from io import BytesIO
 import json
 import ipaddress
+import math
 import re
 import threading
 from time import monotonic
@@ -45,6 +46,7 @@ CONFIGURED_TRACKERS = {
     for _, _, entities in TIMESHEET_PRESENCE_SPECS
 }
 LOCATION_RECENT = timedelta(hours=2)
+GPS_RECENT = timedelta(minutes=20)
 CAMERA_RECENT = timedelta(minutes=25)
 PARKING_RECENT = timedelta(minutes=45)
 GATE_RECENT = timedelta(minutes=90)
@@ -270,10 +272,37 @@ def _gate_crossing(rows: list[tuple[datetime, dict]], direction: str) -> tuple[d
     return None, []
 
 
+def _gps_position(now: datetime, tracker: dict, estate_zone: dict) -> tuple[str, datetime] | None:
+    attributes = tracker.get("attributes") or {}
+    if attributes.get("source_type") != "gps" or tracker.get("state") in {None, "unknown", "unavailable"}:
+        return None
+    reported = _utc(tracker.get("last_updated") or tracker.get("last_reported"))
+    if not reported or not timedelta(0) <= now - reported <= GPS_RECENT:
+        return None
+    try:
+        latitude, longitude, accuracy = (float(attributes[key]) for key in ("latitude", "longitude", "gps_accuracy"))
+        zone_lat, zone_lon, radius = (float(estate_zone[key]) for key in ("latitude", "longitude", "radius"))
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not (-90 <= latitude <= 90 and -90 <= zone_lat <= 90 and -180 <= longitude <= 180
+            and -180 <= zone_lon <= 180 and 0 < accuracy <= 50 and 0 < radius <= 250):
+        return None
+    lat1, lat2 = math.radians(zone_lat), math.radians(latitude)
+    lon_delta = math.radians(longitude - zone_lon)
+    arc = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(lon_delta / 2) ** 2
+    distance = 12_742_000 * math.asin(math.sqrt(min(1, arc)))
+    if distance + accuracy <= radius:
+        return "on_site", reported
+    if distance - accuracy > radius:
+        return "away", reported
+    return None
+
+
 def project_presence(
     now: datetime, profiles: dict, states: dict, people: list[dict], cars: list[dict], *,
     site_activity: tuple = (), quiet_departure_people: tuple[str, str] | None = None,
-    wifi_phone_trackers: dict[str, str] | None = None,
+    wifi_phone_trackers: dict[str, str] | None = None, gps_phone_trackers: dict[str, str] | None = None,
+    estate_zone: dict | None = None,
 ) -> list[dict]:
     day = now.astimezone(ROME).date()
     latest_people = {}
@@ -362,6 +391,10 @@ def project_presence(
         reported = _utc(tracker.get("last_reported") or tracker.get("last_updated"))
         if reported and timedelta(0) <= now - reported <= LOCATION_RECENT:
             wifi_connections[entity] = (reported, _utc(tracker.get("last_changed")) or reported)
+    gps_positions = {
+        entity: position for entity, tracker_id in (gps_phone_trackers or {}).items()
+        if (position := _gps_position(now, states.get(tracker_id) or {}, estate_zone or {}))
+    }
 
     companion, last_out = quiet_departure_people or ("", "")
     last_out_exit, exit_evidence = _gate_crossing(gate_crossings.get(last_out, []), "exit")
@@ -374,6 +407,8 @@ def project_presence(
             *(entry[0] for entity, entry in today_cars.items() if entity != last_out),
             *(at for activity in site_activity if (at := _utc(activity)) and at <= now),
             *(connection[0] for entity, connection in wifi_connections.items() if entity in {companion, last_out}),
+            *(position[1] for entity, position in gps_positions.items()
+              if entity in {companion, last_out} and position[0] == "on_site"),
         ))
         if (last_other_activity == last_out_exit and day_spans[last_out][1] <= exit_finished
                 and now - exit_finished >= QUIET_AFTER_EXIT):
@@ -383,7 +418,7 @@ def project_presence(
                      or last_out.removeprefix("person.").replace("_", " ").title()).split()
 
     # Only established estate identities or HA Persons with an assigned tracker.
-    candidates = set(profiles) | set(latest_people) | set(wifi_connections) | {entity for entity, _ in latest_cars}
+    candidates = set(profiles) | set(latest_people) | set(wifi_connections) | set(gps_positions) | {entity for entity, _ in latest_cars}
     candidates.update(entity for entity, state in states.items() if (state.get("attributes") or {}).get("source"))
     rows = []
     for entity in candidates:
@@ -415,6 +450,9 @@ def project_presence(
                     break
         location = current_home_assistant_presence(location_state)
         changed = _utc(location_state.get("last_changed"))
+        gps = gps_positions.get(entity)
+        if entity in (gps_phone_trackers or {}):
+            location, changed = gps or (None, None)
         wifi = wifi_connections.get(entity)
         name = str(profile.get("name") or attrs.get("friendly_name") or (car and car[1].get("person_name"))
                    or entity.removeprefix("person.").replace("_", " ").title()).strip()
@@ -460,6 +498,7 @@ def project_presence(
                      "inferred_departed_at": assumed_departure.isoformat() if assumed_departure else None,
                      "inferred_departed_with": last_out_name[0] if assumed_departure and last_out_name else None,
                      "wifi_connected_at": wifi[1].isoformat() if wifi else None,
+                     "gps_confirmed_at": gps[1].isoformat() if gps and gps[0] == "on_site" else None,
                      "gate_evidence": {"arrival": arrival_evidence, "departure": departure_evidence},
                      "parking_arrived_at": parking["entry"].isoformat() if "entry" in parking else None,
                      "parking_departed_at": parking["exit"].isoformat() if "exit" in parking else None,
@@ -469,6 +508,16 @@ def project_presence(
     rank = {"on_site": 0, "recent_person": 1, "vehicle": 2, "earlier_person": 3, "earlier_vehicle": 3,
             "earlier_exit": 3, "earlier_inferred_exit": 3}
     return sorted(rows, key=lambda row: (not row["primary_vehicle"], rank[row["status"]], -datetime.fromisoformat(row["at"]).timestamp(), row["name"]))
+
+
+def _configured_phone_trackers(option: str, hidden: set[str]) -> dict[str, str]:
+    links = {}
+    for link in str(runtime_option(option, "")).split(","):
+        entity, _, tracker = link.partition("=")
+        if (PERSON_ID.fullmatch(entity) and entity not in hidden
+                and re.fullmatch(r"device_tracker\.[a-z0-9_]+", tracker)):
+            links[entity] = tracker
+    return links
 
 
 def display_presence() -> dict:
@@ -500,19 +549,16 @@ def display_presence() -> dict:
             len(departure_people) == 2 and len(set(departure_people)) == 2
             and all(PERSON_ID.fullmatch(entity) and entity not in hidden for entity in departure_people)
         ) else None
-        wifi_links = {}
-        for link in str(runtime_option("presence_wifi_phone_trackers", "")).split(","):
-            entity, _, tracker = link.partition("=")
-            if (PERSON_ID.fullmatch(entity) and entity not in hidden
-                    and re.fullmatch(r"device_tracker\.[a-z0-9_]+", tracker)):
-                wifi_links[entity] = tracker
         rows = project_presence(now, {key: value for key, value in profiles.items() if key not in hidden},
                                 {key: value for key, value in states.items() if key not in hidden},
                                 [row for row in people if row["person_entity"] not in hidden],
                                 [row for row in cars if row["person_entity"] not in hidden],
                                 site_activity=tuple(row["detected_at"] for row in camera_events
                                                     if row.get("review_status") != "dismissed"),
-                                quiet_departure_people=departure_pair, wifi_phone_trackers=wifi_links)
+                                quiet_departure_people=departure_pair,
+                                wifi_phone_trackers=_configured_phone_trackers("presence_wifi_phone_trackers", hidden),
+                                gps_phone_trackers=_configured_phone_trackers("presence_gps_phone_trackers", hidden),
+                                estate_zone=(snapshot.get("zone.home") or {}).get("attributes"))
         groups = {"current": [], "earlier": []}
         counts = {"current": 0, "earlier": 0}
         for row in rows:

@@ -291,3 +291,29 @@ def test_companion_likely_left_after_quiet_period_with_no_later_activity():
     confirmed = worker(views=[*cars, worker_exit])
     assert confirmed["departed_at"] == worker_exit["observed_at"].isoformat()
     assert confirmed["inferred_departed_at"] is None
+
+
+def test_gps_confirms_only_fresh_accurate_fixes_inside_the_estate_boundary():
+    phone_id = "device_tracker.worker_phone"
+    zone = {"latitude": 40.0, "longitude": 12.0, "radius": 100}
+    fix = NOW - timedelta(minutes=3)
+
+    def projected(phone_state="Regional zone", latitude=40.0003, accuracy=10, reported=fix, radius=100):
+        states = {"person.worker": {"state": "home", "attributes": {"source": phone_id}},
+                  phone_id: {"state": phone_state, "last_updated": reported, "attributes": {
+                      "source_type": "gps", "latitude": latitude, "longitude": 12.0, "gps_accuracy": accuracy,
+                  }}}
+        return project_presence(NOW, {}, states, [], [], estate_zone={**zone, "radius": radius},
+                                gps_phone_trackers={"person.worker": phone_id})
+
+    [confirmed] = projected()
+    assert confirmed["status"] == "on_site"
+    assert confirmed["gps_confirmed_at"] == fix.isoformat()
+    assert confirmed["arrived_at"] is None
+    assert confirmed["departed_at"] is None
+    assert not {"latitude", "longitude", "gps_accuracy"} & confirmed.keys()
+    assert projected(latitude=40.0012) == []
+    assert projected(phone_state="home", latitude=40.00085, accuracy=20) == []
+    assert projected(phone_state="home", accuracy=75) == []
+    assert projected(phone_state="home", reported=NOW - timedelta(minutes=21)) == []
+    assert projected(radius=18_000) == []
