@@ -257,6 +257,35 @@ def test_two_parking_crops_match_different_human_references_without_using_the_ga
     assert security._parking_crop_repeats(duplicates, {"golf"}) == {}
     assert security._parking_crop_scores(query, {"golf": [golf]}) == {}
 
+    visit_refs = {"golf": [golf]}
+    assert security._parking_visit_matches(query, references, visit_refs, {}) == {0: "golf"}
+    assert security._parking_visit_matches(query, references, visit_refs, {1: "golf"}) == {}
+    assert security._parking_visit_matches({0: query[0], 1: query[0]}, references, visit_refs, {}) == {}
+
+
+def test_parking_visit_reference_is_bounded_by_gate_arrival_and_excludes_carried_crops(monkeypatch):
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+
+    now = datetime(2026, 12, 4, 9)
+    arrival = {"known_vehicle_id": "golf", "observed_at": datetime(2026, 12, 4, 8, tzinfo=ZoneInfo("Europe/Rome"))}
+
+    def fetch(sql, args):
+        assert "m.observed_at<%s" in sql
+        assert "m.observed_at>=%s" in sql
+        assert "rank_in_visit<=2" in sql
+        assert "NOT LIKE '%%identity_source:parking_visit_repeat%%'" in sql
+        assert "conflicting.known_vehicle_id<>m.known_vehicle_id" in sql
+        assert args == ("estate", "camera.parking", now, "golf", datetime(2026, 12, 4, 7, tzinfo=timezone.utc).replace(tzinfo=None))
+        return [{"known_vehicle_id": "golf", "evidence_id": "original"}]
+
+    monkeypatch.setattr(security, "estate_id", lambda: "estate")
+    monkeypatch.setattr(security, "fetch_all", fetch)
+    monkeypatch.setattr(security, "_parking_reference_image", lambda evidence: evidence.encode())
+    assert security._parking_visit_references("camera.parking", [], now) == {}
+    assert security._parking_visit_references("camera.parking", [arrival], now) == {"golf": [b"original"]}
+
+
 
 def test_parking_suggestion_requires_independent_crop_agreement_for_repeat_confirmation():
     known = [{"id": "golf"}, {"id": "corsa"}]

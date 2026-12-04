@@ -1,3 +1,7 @@
+## 1.11.198
+
+- Use independently confirmed parking crops from the active gate visit to recognize repeat sightings without reopening review.
+
 ## 1.11.197
 
 - Use reviewed gate identifications to corroborate parking matches, preserve confirmed passing times, and collapse exact duplicate gate crossings in Security.
