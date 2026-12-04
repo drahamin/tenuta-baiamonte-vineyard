@@ -84,6 +84,7 @@ from .domains.olive_routes import router as olive_router
 from .domains.observation_routes import router as observation_router
 from .domains.register_routes import router as register_router
 from .domains.social_routes import router as social_router
+from .domains.website_analytics_routes import router as website_analytics_router
 from .domains.security import router as security_router, security_gate_loop
 from .domains.harvest_routes import router as harvest_router
 from .domains.payroll_presence import labor_identity_links as _labor_identity_links
@@ -392,6 +393,7 @@ app.include_router(payroll_admin_router)
 app.include_router(public_router)
 app.include_router(register_router)
 app.include_router(social_router)
+app.include_router(website_analytics_router)
 app.include_router(security_router)
 app.include_router(treatment_router)
 app.include_router(utility_router)
