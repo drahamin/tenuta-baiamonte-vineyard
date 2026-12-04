@@ -210,3 +210,13 @@ def test_daily_calendar_presence_is_private(monkeypatch):
     assert private.get("/api/work-calendar-presence", headers={"X-Forwarded-For": "198.51.100.8"}).status_code == 404
     external = TestClient(display_server.display_app, base_url="http://display.example.org", client=("198.51.100.8", 3030))
     assert external.get("/api/work-calendar-presence").status_code == 404
+
+
+def test_confirmed_gate_passing_can_date_a_visit_without_starting_it():
+    passing = {**car("vincenzo", 90, "passing", "rear_gate", "opel"), "review_status": "confirmed"}
+    parking = car("vincenzo", 10, vehicle_id="opel")
+    assert project_presence(NOW, {}, {}, [], [passing]) == []
+    [row] = project_presence(NOW, {}, {}, [], [passing, parking])
+    assert row["status"] == "vehicle"
+    assert row["first_seen_at"] == passing["observed_at"].isoformat()
+    assert row["arrived_at"] is None
