@@ -2172,7 +2172,7 @@ def request_linked_phone_fix(person: str, target: str, request: Request, evidenc
         cursor.fetchone()
         cursor.execute(
             "SELECT id FROM audit_events WHERE estate_id=%s AND action='request_phone_presence' "
-            "AND entity_type='phone_presence' AND entity_id=%s AND occurred_at>=UTC_TIMESTAMP()-INTERVAL 15 MINUTE LIMIT 1",
+            "AND entity_type='phone_presence' AND entity_id=%s AND occurred_at>=NOW(6)-INTERVAL 15 MINUTE LIMIT 1",
             (estate, person),
         )
         if cursor.fetchone():

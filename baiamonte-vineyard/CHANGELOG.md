@@ -1,3 +1,7 @@
+## 1.11.207
+
+- Keep phone update status visible during People refreshes, honor the 15-minute cooldown, and use a fresh linked phone fix when the selected location source is stale.
+
 ## 1.11.206
 
 - Show the original camera frame alongside the selected vehicle crop and strengthen duplicate detection and review checks.
