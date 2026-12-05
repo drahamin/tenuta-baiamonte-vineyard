@@ -313,7 +313,7 @@ def test_admin_security_ui_has_stats_review_camera_and_known_car_controls():
     assert "api/v1/admin/security/movements/${encodeURIComponent(id)}" in script
     assert "async function openSecurityReview" in script
     assert "loadSecurityReviewEvidence(row)" in script
-    assert "admin/vehicle-learning/evidence/${encodeURIComponent(row.evidence_id)}" in script
+    assert "admin/vehicle-learning/evidence/${encodeURIComponent(evidenceId)}" in script
     assert "#securityMovementDialog{" in styles
     assert ".security-review-evidence" in styles
     assert "option.value===linkedPerson" in script
@@ -622,3 +622,16 @@ def test_people_location_update_reports_only_new_verified_phone_fix(monkeypatch)
     assert dashboard_routes.person_location_update_status(
         "person.example", fix_at - timedelta(seconds=1), Response()
     ) == {"updated": False}
+
+
+
+def test_overlapping_vehicle_detections_keep_the_stronger_box_without_merging_neighbors():
+    from app.domains.security import _deduplicate_vehicle_boxes
+
+    weak = {"vehicle_box": [100, 100, 300, 260], "confidence": 0.70}
+    strong = {"vehicle_box": [104, 102, 303, 262], "confidence": 0.89}
+    neighbor = {"vehicle_box": [235, 125, 420, 280], "confidence": 0.84}
+    missing_box = {"confidence": 0.81}
+    assert _deduplicate_vehicle_boxes([weak, neighbor, strong, missing_box]) == [
+        neighbor, strong, missing_box,
+    ]

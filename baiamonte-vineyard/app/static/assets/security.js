@@ -112,16 +112,81 @@ function renderSecurityCameras(rows,catalog){
 }
 function bindSecurityCameraRows(){$('securityCameraList')?.querySelectorAll('[data-remove-security-camera]').forEach(button=>button.onclick=()=>button.closest('.security-camera-row').remove())}
 
-async function loadSecurityReviewEvidence(row){
-  const form=$('securityMovementForm');let stage=$('securityMovementEvidence');
-  if(!stage){form.querySelector('.dialog-head').insertAdjacentHTML('afterend','<figure id="securityMovementEvidence" class="security-review-evidence"><div class="security-review-frame"><span>Loading retained frame…</span><img alt="Retained camera evidence for this vehicle observation" hidden></div><figcaption></figcaption><div class="security-partial-plate" hidden><small>Partial plate evidence · ? means unreadable</small><strong></strong></div></figure>');stage=$('securityMovementEvidence')}
-  const image=stage.querySelector('img'),status=stage.querySelector('.security-review-frame span'),caption=stage.querySelector('figcaption'),plate=stage.querySelector('.security-partial-plate'),oldUrl=image.dataset.objectUrl;
-  if(oldUrl)URL.revokeObjectURL(oldUrl);image.removeAttribute('src');delete image.dataset.objectUrl;image.hidden=true;status.hidden=false;
-  caption.textContent=[row.camera_name||row.camera_entity_id,row.observed_at?timeLabel(row.observed_at):''].filter(Boolean).join(' · ');
-  const pattern=String(row.partial_plate_pattern||'').trim(),views=Number(row.plate_evidence_views||0);plate.hidden=!pattern;plate.querySelector('small').textContent=`${views>1?`Combined from ${views} views · `:'Partial plate evidence · '}? means unreadable`;plate.querySelector('strong').textContent=pattern;plate.title=pattern?`${Math.round(Number(row.partial_plate_confidence_pct||0))}% confidence in the visible character pattern`:'';
-  if(!row.evidence_id){status.textContent='No retained frame is attached to this observation.';return}
-  status.textContent='Loading retained frame…';
-  try{const response=await fetch(`api/v1/admin/vehicle-learning/evidence/${encodeURIComponent(row.evidence_id)}`,{cache:'no-store',credentials:'same-origin'});if(!response.ok){const body=await response.json().catch(()=>({}));throw new Error(body.detail||`Retained frame unavailable (${response.status})`)}const blob=await response.blob(),url=URL.createObjectURL(blob);image.src=url;image.dataset.objectUrl=url;image.hidden=false;status.hidden=true}catch(error){status.textContent=error.message||'Retained frame unavailable'}
+let securityReviewEvidenceRequest;
+
+function resetSecurityReviewEvidence(){
+  securityReviewEvidenceRequest?.abort();
+  $('securityMovementEvidence')?.querySelectorAll('img').forEach(image=>{
+    if(image.dataset.objectUrl)URL.revokeObjectURL(image.dataset.objectUrl);
+    image.removeAttribute('src');
+    delete image.dataset.objectUrl;
+    image.hidden=true;
+  });
+}
+
+async function renderSecurityEvidenceImage(panel,evidenceId,signal){
+  const image=panel.querySelector('img'),status=panel.querySelector('[data-frame-status]');
+  status.hidden=false;
+  if(!evidenceId){
+    status.textContent='No retained image is available.';
+    return;
+  }
+  status.textContent='Loading retained image…';
+  try{
+    const response=await fetch(`api/v1/admin/vehicle-learning/evidence/${encodeURIComponent(evidenceId)}`,{
+      cache:'no-store',credentials:'same-origin',signal,
+    });
+    if(!response.ok)throw new Error(`Retained image unavailable (${response.status})`);
+    const blob=await response.blob();
+    if(signal.aborted)return;
+    const url=URL.createObjectURL(blob);
+    image.src=url;
+    image.dataset.objectUrl=url;
+    image.hidden=false;
+    status.hidden=true;
+  }catch(error){
+    if(!signal.aborted)status.textContent=error.message||'Retained image unavailable';
+  }
+}
+
+function loadSecurityReviewEvidence(row){
+  const form=$('securityMovementForm');
+  let stage=$('securityMovementEvidence');
+  if(!stage){
+    form.querySelector('.dialog-head').insertAdjacentHTML('afterend',`
+      <figure id="securityMovementEvidence" class="security-review-evidence">
+        <div class="security-review-images">
+          <section data-review-context><h3>Full camera frame</h3>
+            <div class="security-review-frame"><span data-frame-status></span><img alt="Full camera frame" hidden></div>
+          </section>
+          <section data-review-subject><h3></h3>
+            <div class="security-review-frame"><span data-frame-status></span><img alt="Image for the vehicle being reviewed" hidden></div>
+          </section>
+        </div>
+        <figcaption></figcaption>
+        <div class="security-partial-plate" hidden><small></small><strong></strong></div>
+      </figure>`);
+    stage=$('securityMovementEvidence');
+  }
+  resetSecurityReviewEvidence();
+  securityReviewEvidenceRequest=new AbortController();
+  const {signal}=securityReviewEvidenceRequest;
+  const context=stage.querySelector('[data-review-context]'),subject=stage.querySelector('[data-review-subject]');
+  const separateCrop=Boolean(row.frame_evidence_id&&row.evidence_id&&row.frame_evidence_id!==row.evidence_id);
+  context.hidden=!separateCrop;
+  const selected=row.other_vehicles?.length?`Vehicle ${Number(row.vehicle_index)+1}`:'Vehicle';
+  subject.querySelector('h3').textContent=separateCrop?`Reviewing ${selected} · crop`:`Reviewing ${selected} · retained image`;
+  const caption=stage.querySelector('figcaption');
+  caption.textContent=[row.camera_name||row.camera_entity_id,row.observed_at?timeLabel(row.observed_at):'',
+    row.other_vehicles?.length&&!separateCrop?'Separate crop unavailable or original frame expired. Check the evidence before confirming.':'',
+  ].filter(Boolean).join(' · ');
+  const pattern=String(row.partial_plate_pattern||'').trim(),views=Number(row.plate_evidence_views||0);
+  const plate=stage.querySelector('.security-partial-plate');
+  plate.hidden=!pattern;
+  plate.querySelector('small').textContent=`${views>1?`Combined from ${views} views · `:'Partial plate evidence · '}? means unreadable`;
+  plate.querySelector('strong').textContent=pattern;
+  if(separateCrop)renderSecurityEvidenceImage(context,row.frame_evidence_id,signal);
+  renderSecurityEvidenceImage(subject,row.evidence_id||row.frame_evidence_id,signal);
 }
 
 function renderParkingGateContext(form, candidates){
@@ -279,7 +344,7 @@ function renderOtherVehicleReviews(form, current){
   for(const row of other){
     const card=document.createElement('article');
     card.className='security-other-vehicle';
-    card.innerHTML=`<header><b>${esc(reviewVehicleLabel(row))}</b><small data-other-status role="status"></small></header>
+    card.innerHTML=`<header><b>${esc(reviewVehicleLabel(row))}</b><small data-other-status role="status">${esc(row.review_status||'unreviewed')}</small></header>
       <div class="security-review-grid">
         <label>Known vehicle<select data-other-known><option value="">No known vehicle</option>${known.map(reviewVehicleOption).join('')}</select></label>
         <label>Staff / contractor<select data-other-staff><option value="">Not linked</option>${staff.map(person=>
@@ -400,7 +465,10 @@ async function openSecurityReview(id){
   renderParkingGateContext(form,row.gate_candidates);
   renderOtherVehicleReviews(form,row);
   const dialog=$('securityMovementDialog');
-  if(!dialog.dataset.evidenceCleanup){dialog.dataset.evidenceCleanup='true';dialog.addEventListener('close',()=>{const image=$('securityMovementEvidence')?.querySelector('img'),url=image?.dataset.objectUrl;if(url)URL.revokeObjectURL(url);if(image){image.removeAttribute('src');delete image.dataset.objectUrl}})}
+  if(!dialog.dataset.evidenceCleanup){
+    dialog.dataset.evidenceCleanup='true';
+    dialog.addEventListener('close',resetSecurityReviewEvidence);
+  }
   $('securityMovementTitle').textContent=row.other_vehicles?.length?reviewVehicleLabel(row):securityVehicleName(row);
   form.querySelector('.dialog-actions button[type="submit"]').textContent=row.other_vehicles?.length
     ? `Save vehicle ${Number(row.vehicle_index)+1}` : 'Save review';
