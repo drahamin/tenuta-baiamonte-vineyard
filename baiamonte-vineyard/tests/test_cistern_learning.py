@@ -123,6 +123,20 @@ class CisternLearningTests(unittest.TestCase):
         rtsp.assert_called_once_with("rtsp://private-camera/live0")
         post.assert_not_called()
 
+    @patch("app.intelligence._home_assistant_image", return_value=(b"fresh", "image/jpeg"))
+    @patch("app.intelligence._start_cistern_camera_stream", return_value=False)
+    @patch("app.intelligence._capture_rtsp_frame", return_value=(b"saved", "image/jpeg"))
+    def test_cistern_capture_skips_a_repeated_rtsp_frame(self, rtsp, stream, image):
+        settings = type("Settings", (), {
+            "cistern_camera_entity": "camera.cisterna",
+            "cistern_rtsp_url": "rtsp://private-camera/live0",
+        })()
+        self.assertEqual(
+            _capture_cistern_image(settings, [], "token", previous_image=b"saved"),
+            (b"fresh", "image/jpeg", False, "camera.cisterna"),
+        )
+        stream.assert_called_once()
+
     @patch("app.intelligence.subprocess.run")
     def test_rtsp_capture_uses_bounded_tcp_frame_extraction(self, run):
         run.return_value.returncode = 0

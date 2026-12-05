@@ -490,16 +490,23 @@ def water_workspace() -> dict[str, Any]:
     attempt_payload = _json_mapping(attempt.get("payload"))
     attempt_result = attempt_payload.get("result") if isinstance(attempt_payload.get("result"), dict) else attempt_payload
     accepted = bool(attempt_result.get("updated"))
+    analysis = _json_mapping(attempt_result.get("analysis"))
+    reason = attempt.get("error_message") or attempt_result.get("reason")
+    visible = analysis.get("visible_waterline") is True
+    if reason == "Current water surface is not visible" and visible:
+        reason = "Waterline detected, but the current height could not be calibrated"
     attempt_status = (
         "failed" if attempt.get("status") == "failed" else
         "accepted" if accepted else
-        "needs_visibility"
+        "camera_unverified" if reason in {"Camera timestamp is out of date", "Cistern camera unavailable"} else
+        "needs_calibration" if visible else
+        "needs_visibility" if attempt else "pending"
     )
     latest_attempt = {
         "attempted_at": attempt.get("occurred_at"),
         "status": attempt_status,
         "accepted": accepted,
-        "reason": attempt.get("error_message") or attempt_result.get("reason") or ("New calibrated reading accepted" if accepted else "No trustworthy waterline was accepted"),
+        "reason": reason or ("New calibrated reading accepted" if accepted else "Awaiting a calibrated camera reading"),
     }
     entities = status.get("water_entities") or []
     return json_ready({"checked_at": status.get("checked_at"), "level": status.get("cistern_level") or {},

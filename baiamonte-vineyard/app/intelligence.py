@@ -59,7 +59,7 @@ from .social import refresh_social_audience
 from .domains.hospitality_inbox import hospitality_message_matches, route_hospitality_inquiry
 from .domains.product_catalog import sync_ministry_product_catalog
 from .domains.laffort_catalog import refresh_enology_additive_predictions, sync_laffort_catalog
-from .domains.cistern_reference import reference_image, accepted_fraction
+from .domains.cistern_reference import reference_image, accepted_fraction, camera_timestamp_is_stale
 from .domains.cistern_learning import CALIBRATION_REFERENCE, cistern_shadow_for_estimate, cistern_volume_projection, prepare_cistern_shadow_prediction, refresh_cistern_learning
 from .mailbox import gmail_attachment_parts
 from .domains.vineyard_visual import (
@@ -996,14 +996,17 @@ def refresh_vineyard_visual_watch(force: bool = False) -> dict[str, Any]:
     return {**status, "configured": True, "updated": True, "ai_updated": bool(ai)}
 
 
-def _capture_cistern_image(settings: Any, states: list[dict[str, Any]], token: str) -> tuple[bytes, str, bool, str]:
+def _capture_cistern_image(
+    settings: Any, states: list[dict[str, Any]], token: str, *, previous_image: bytes | None = None,
+) -> tuple[bytes, str, bool, str]:
     """Prefer always-on local RTSP, then bridge still, then a sleeping P2P source."""
     camera_entity = current_cistern_camera_entity(settings)
     rtsp_url = str(getattr(settings, "cistern_rtsp_url", "") or "").strip()
     if rtsp_url:
         try:
             image, mime = _capture_rtsp_frame(rtsp_url)
-            return image, mime, False, "local_rtsp"
+            if image and image != previous_image:
+                return image, mime, False, "local_rtsp"
         except Exception:
             # Never copy a credential-bearing URL or ffmpeg diagnostic into
             # alerts, process logs or API responses.
@@ -1015,14 +1018,18 @@ def _capture_cistern_image(settings: Any, states: list[dict[str, Any]], token: s
             _ha_post("/services/eufy_security/generate_image", {"entity_id": camera_entity})
             time.sleep(4.0)
             image, mime = _home_assistant_image(token, still_entity, image_entity=True, timeout=25)
-            return image, mime, False, still_entity
+            if image and image != previous_image:
+                return image, mime, False, still_entity
         except Exception as error:
             still_error = error
     stream_started = _start_cistern_camera_stream(settings, states)
     try:
         image, mime = _home_assistant_image(token, camera_entity, timeout=40)
+        if not image or image == previous_image:
+            raise RuntimeError("Cistern camera did not provide a new frame")
         return image, mime, stream_started, camera_entity
     except Exception as error:
+        _stop_cistern_camera_stream(settings, stream_started)
         if still_error:
             raise RuntimeError(f"generated still unavailable ({still_error}); live camera unavailable ({error})") from error
         raise
@@ -1089,7 +1096,13 @@ def refresh_cistern_level() -> dict[str, Any]:
     stream_started = False
     capture_source = entity_id
     try:
-        image, mime, stream_started, capture_source = _capture_cistern_image(settings, states, token)
+        previous_image = CISTERN_SNAPSHOT_PATH.read_bytes()
+    except OSError:
+        previous_image = None
+    try:
+        image, mime, stream_started, capture_source = _capture_cistern_image(
+            settings, states, token, previous_image=previous_image,
+        )
     except Exception as error:
         upsert_condition_alert(
             "cistern_camera", "warning", "Cistern camera needs attention",
@@ -1103,17 +1116,7 @@ def refresh_cistern_level() -> dict[str, Any]:
         _restore_cistern_camera_light(light_entity, restore_light)
     if not image:
         raise ValueError("Cistern camera returned an empty image")
-    resolve_condition_alert("cistern_camera", "cistern-camera-unavailable")
-    CISTERN_SNAPSHOT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    temporary_snapshot = CISTERN_SNAPSHOT_PATH.with_suffix(".tmp")
-    temporary_snapshot.write_bytes(image)
-    temporary_snapshot.replace(CISTERN_SNAPSHOT_PATH)
-    CISTERN_SNAPSHOT_PATH.with_suffix(".json").write_text(json.dumps({"media_type": mime, "captured_at": datetime.now().isoformat()}), encoding="utf-8")
-    dashboard_snapshot = Path("/homeassistant/www/baiamonte-camera-cache/cistern-internal.jpg")
-    dashboard_snapshot.parent.mkdir(parents=True, exist_ok=True)
-    dashboard_temporary = dashboard_snapshot.with_suffix(".tmp")
-    dashboard_temporary.write_bytes(image)
-    dashboard_temporary.replace(dashboard_snapshot)
+    received_at = datetime.now(timezone.utc)
     prior = float(previous.get("level_percent") or settings.cistern_level_initial_percent)
     prompt = (
         "Measure the waterline in the repositioned Baiamonte cistern camera view established on 2026-09-16. Do not use the "
@@ -1152,6 +1155,11 @@ def refresh_cistern_level() -> dict[str, Any]:
             )},
             {"type": "input_image", "image_url": ("data:image/png;base64," if owner_image.startswith(b"\x89PNG") else "data:image/jpeg;base64,") + base64.b64encode(owner_image).decode()},
         ])
+    content.append({"type": "input_text", "text": (
+        "Read the timestamp printed on the CURRENT frame independently of waterline usability. "
+        "Return frame_timestamp as YYYY-MM-DDTHH:MM:SS if the complete date and time are legible. "
+        "Return null if any part is missing or illegible. Do not infer a date from context."
+    )})
     content.append({"type": "input_image", "image_url": f"data:{mime};base64,{base64.b64encode(image).decode()}"})
     body = _openai_response_body({"model": settings.openai_model, "input": [{"role": "user", "content": content}],
                                   "text": {"format": {"type": "json_object"}}})
@@ -1159,6 +1167,26 @@ def refresh_cistern_level() -> dict[str, Any]:
     result = _openai_json_request(ai_request, 90, "cistern_camera")
     record_ai_usage("cistern_camera", result, entity_id)
     parsed = json.loads(_response_text(result) or "{}")
+    if camera_timestamp_is_stale(parsed.get("frame_timestamp"), received_at):
+        reason = "Camera timestamp is out of date"
+        upsert_condition_alert(
+            "cistern_camera", "warning", "Cistern camera timestamp needs attention",
+            "The timestamp printed on the returned frame does not agree with the current time. "
+            "The last accepted water-level estimate remains in use.",
+            "cistern-camera-unavailable", {"camera_entity_id": entity_id},
+        )
+        return {"updated": False, "reason": reason, "level": previous, "analysis": parsed}
+    resolve_condition_alert("cistern_camera", "cistern-camera-unavailable")
+    CISTERN_SNAPSHOT_PATH.parent.mkdir(parents=True, exist_ok=True)
+    temporary_snapshot = CISTERN_SNAPSHOT_PATH.with_suffix(".tmp")
+    temporary_snapshot.write_bytes(image)
+    temporary_snapshot.replace(CISTERN_SNAPSHOT_PATH)
+    CISTERN_SNAPSHOT_PATH.with_suffix(".json").write_text(json.dumps({"media_type": mime, "captured_at": received_at.isoformat()}), encoding="utf-8")
+    dashboard_snapshot = Path("/homeassistant/www/baiamonte-camera-cache/cistern-internal.jpg")
+    dashboard_snapshot.parent.mkdir(parents=True, exist_ok=True)
+    dashboard_temporary = dashboard_snapshot.with_suffix(".tmp")
+    dashboard_temporary.write_bytes(image)
+    dashboard_temporary.replace(dashboard_snapshot)
     try:
         height_fraction = accepted_fraction(parsed, owner_reference or None)
     except ValueError as error:
