@@ -4,8 +4,10 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 
 def reference_image(snapshot: Path, row: dict[str, Any], camera: str, calibration: str) -> bytes | None:
@@ -39,10 +41,27 @@ def reference_image(snapshot: Path, row: dict[str, Any], camera: str, calibratio
     return None
 
 
+def camera_timestamp_is_stale(value: Any, received_at: datetime) -> bool:
+    """Check a legible camera overlay against the time of receipt."""
+    if not isinstance(value, str):
+        return False
+    try:
+        local = datetime.strptime(value, "%Y-%m-%dT%H:%M:%S")
+    except ValueError:
+        return False
+    # Some cameras use UTC, and a local clock can be ambiguous at DST changes.
+    possible = [local.replace(tzinfo=ZoneInfo("Europe/Rome"), fold=fold) for fold in (0, 1)]
+    possible.append(local.replace(tzinfo=ZoneInfo("UTC")))
+    return all(abs(received_at.timestamp() - at.timestamp()) > timedelta(minutes=15).total_seconds()
+               for at in possible)
+
+
 def accepted_fraction(analysis: dict[str, Any], reference: dict[str, Any] | None) -> float:
     """A single full anchor supports same-level matching, not arbitrary interpolation."""
-    if analysis.get("usable") is not True or analysis.get("visible_waterline") is not True:
+    if analysis.get("visible_waterline") is not True:
         raise ValueError("Current water surface is not visible")
+    if analysis.get("usable") is not True:
+        raise ValueError("Waterline detected, but the current height could not be calibrated")
     try:
         fraction = float(analysis.get("waterline_height_fraction"))
         confidence = float(analysis.get("confidence"))

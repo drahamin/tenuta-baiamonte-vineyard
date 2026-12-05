@@ -1,3 +1,7 @@
+## 1.11.210
+
+- Distinguish a detected but uncalibrated waterline from a visibility problem. Try the next capture source when the camera repeats the saved cistern frame, and reject a clearly out-of-date camera timestamp before updating the dashboard snapshot or water level.
+
 ## 1.11.209
 
 - Use confirmed parking crops from different capture periods and viewpoints when matching repeat sightings. Keep the existing identity confirmation rules.

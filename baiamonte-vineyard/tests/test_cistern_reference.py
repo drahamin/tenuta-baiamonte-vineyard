@@ -7,6 +7,20 @@ from app.domains.cistern_reference import accepted_fraction, reference_image
 
 
 class CisternReferenceTests(unittest.TestCase):
+    def test_detected_waterline_can_lack_calibration(self):
+        with self.assertRaisesRegex(ValueError, "detected.*could not be calibrated"):
+            accepted_fraction({"usable": False, "visible_waterline": True}, None)
+
+    def test_camera_overlay_disagrees_with_receipt(self):
+        from datetime import datetime, timezone
+        from app.domains.cistern_reference import camera_timestamp_is_stale
+
+        received = datetime(2026, 12, 5, 17, 0, tzinfo=timezone.utc)
+        self.assertTrue(camera_timestamp_is_stale("2026-10-25T18:52:30", received))
+        self.assertFalse(camera_timestamp_is_stale("2026-12-05T18:00:00", received))
+        self.assertFalse(camera_timestamp_is_stale("2026-12-05T17:00:00", received))
+        self.assertFalse(camera_timestamp_is_stale(None, received))
+
     def test_full_water_can_match_owner_frame_with_floor_submerged(self):
         reference = {'id': 'full-today', 'level_percent': 100}
         analysis = dict(usable=True, visible_waterline=True, waterline_height_fraction=1,
@@ -84,3 +98,9 @@ class CisternPipelineTests(unittest.TestCase):
             self.assertEqual([base64.b64decode(value) for value in images], [b'owner-full-image', b'current-frame'])
             self.assertEqual(snapshot.read_bytes(), b'current-frame')
             self.assertEqual(mocks['upsert_condition_alert'].call_args.args[4], 'cistern-waterline-unverified')
+            mocks["_response_text"].return_value = json.dumps({
+                "usable": True, "visible_waterline": True, "frame_timestamp": "2026-10-25T18:52:30",
+            })
+            result = pipeline.refresh_cistern_level()
+            self.assertEqual(result["reason"], "Camera timestamp is out of date")
+            self.assertEqual(snapshot.read_bytes(), b"current-frame")
