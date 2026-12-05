@@ -1,3 +1,7 @@
+## 1.11.211
+
+- Show the latest saved Water inspection photo on the TV cistern tile when it is newer than the camera proxy image. Preserve the photo timestamp.
+
 ## 1.11.210
 
 - Distinguish a detected but uncalibrated waterline from a visibility problem. Try the next capture source when the camera repeats the saved cistern frame, and reject a clearly out-of-date camera timestamp before updating the dashboard snapshot or water level.
