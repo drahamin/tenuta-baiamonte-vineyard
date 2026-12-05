@@ -232,7 +232,7 @@ def _people_phone_target(person_entity: str) -> tuple[str, str]:
 
 def _people_phone_fix_time(tracker: str) -> datetime | None:
     from ..intelligence import _ha_get
-    from .display_presence import _utc
+    from .display_presence import _gps_startup_state, _utc
 
     state = _ha_get(f"/states/{tracker}") or {}
     attrs = state.get("attributes") or {}
@@ -240,7 +240,15 @@ def _people_phone_fix_time(tracker: str) -> datetime | None:
         return None
     if not all(isinstance(attrs.get(key), (float, int)) for key in ("latitude", "longitude", "gps_accuracy")):
         return None
-    return _utc(state.get("last_updated"))
+    from urllib.error import HTTPError
+
+    try:
+        uptime = _ha_get("/states/sensor.uptime")
+    except HTTPError as error:
+        if error.code != 404:
+            raise
+        uptime = None
+    return None if _gps_startup_state(state, uptime) else _utc(state.get("last_updated"))
 
 
 @router.post("/api/v1/admin/people/{person_entity}/location-update", dependencies=[Depends(authorize_admin)])

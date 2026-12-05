@@ -273,12 +273,27 @@ def _gate_crossing(rows: list[tuple[datetime, dict]], direction: str) -> tuple[d
     return None, []
 
 
-def _gps_position(now: datetime, tracker: dict, estate_zone: dict) -> tuple[str, datetime] | None:
+def _core_startup_report(observed: datetime | None, uptime: dict | None) -> bool:
+    started_at = _utc((uptime or {}).get("state"))
+    # Mobile App can publish restored positions during Core setup with a new
+    # state timestamp. The Uptime sensor itself can initialize before or after it.
+    return bool(observed and started_at and abs(observed - started_at) <= timedelta(minutes=5))
+
+
+def _gps_startup_state(tracker: dict, uptime: dict | None) -> bool:
+    return (tracker.get("attributes") or {}).get("source_type") == "gps" and _core_startup_report(
+        _utc(tracker.get("last_updated") or tracker.get("last_changed")), uptime,
+    )
+
+
+def _gps_position(
+    now: datetime, tracker: dict, estate_zone: dict, *, uptime: dict | None = None,
+) -> tuple[str, datetime] | None:
     attributes = tracker.get("attributes") or {}
     if attributes.get("source_type") != "gps" or tracker.get("state") in {None, "unknown", "unavailable"}:
         return None
     reported = _utc(tracker.get("last_updated") or tracker.get("last_reported"))
-    if not reported or not timedelta(0) <= now - reported <= GPS_RECENT:
+    if not reported or _core_startup_report(reported, uptime) or not timedelta(0) <= now - reported <= GPS_RECENT:
         return None
     try:
         latitude, longitude, accuracy = (float(attributes[key]) for key in ("latitude", "longitude", "gps_accuracy"))
@@ -307,6 +322,7 @@ def project_presence(
     wifi_network_names: frozenset[str] = frozenset(),
 ) -> list[dict]:
     day = now.astimezone(ROME).date()
+    uptime = states.get("sensor.uptime")
     latest_people = {}
     day_spans: dict[str, tuple[datetime, datetime]] = {}
     eufy_sightings = {}
@@ -399,11 +415,12 @@ def project_presence(
             continue
         reported = _utc(sensor.get("last_reported") or sensor.get("last_updated"))
         previous = wifi_connections.get(entity)
-        if reported and timedelta(0) <= now - reported <= LOCATION_RECENT and (not previous or reported > previous[0]):
+        if (reported and not _core_startup_report(_utc(sensor.get("last_updated")), uptime)
+                and timedelta(0) <= now - reported <= LOCATION_RECENT and (not previous or reported > previous[0])):
             wifi_connections[entity] = (reported, _utc(sensor.get("last_changed")) or reported)
     gps_positions = {
         entity: position for entity, tracker_id in (gps_phone_trackers or {}).items()
-        if (position := _gps_position(now, states.get(tracker_id) or {}, estate_zone or {}))
+        if (position := _gps_position(now, states.get(tracker_id) or {}, estate_zone or {}, uptime=uptime))
     }
 
     companion, last_out = quiet_departure_people or ("", "")
@@ -448,14 +465,16 @@ def project_presence(
         tracker_ids = (source, *CONFIGURED_TRACKERS.get(entity, ()), *(attrs.get("device_trackers") or ()))
         tracker = states.get(source) or {}
         tracker_time = _utc(tracker.get("last_reported") or tracker.get("last_updated"))
-        location_state = state if tracker_time and timedelta(0) <= now - tracker_time <= LOCATION_RECENT else {}
+        location_state = state if (tracker_time and timedelta(0) <= now - tracker_time <= LOCATION_RECENT
+                                   and not _gps_startup_state(tracker, uptime)) else {}
         if not current_home_assistant_presence(location_state):
             for tracker_id in tracker_ids:
                 if not isinstance(tracker_id, str) or not tracker_id.startswith("device_tracker."):
                     continue
                 candidate = states.get(tracker_id) or {}
                 checked = _utc(candidate.get("last_reported") or candidate.get("last_updated"))
-                if checked and timedelta(0) <= now - checked <= LOCATION_RECENT and current_home_assistant_presence(candidate):
+                if (checked and timedelta(0) <= now - checked <= LOCATION_RECENT
+                        and not _gps_startup_state(candidate, uptime) and current_home_assistant_presence(candidate)):
                     location_state = candidate
                     break
         location = current_home_assistant_presence(location_state)
@@ -537,9 +556,9 @@ def admin_visit_zones(snapshot: dict) -> dict[str, dict]:
     }
 
 
-def _confirmed_gps_zone(at: datetime, tracker: dict, zones: dict[str, dict]) -> str | None:
+def _confirmed_gps_zone(at: datetime, tracker: dict, zones: dict[str, dict], *, uptime: dict | None = None) -> str | None:
     return next((label for label, zone in zones.items()
-                 if (result := _gps_position(at, tracker, zone)) and result[0] == "on_site"), None)
+                 if (result := _gps_position(at, tracker, zone, uptime=uptime)) and result[0] == "on_site"), None)
 
 
 def admin_named_location(now: datetime, person: str, fix: dict, snapshot: dict) -> dict | None:
@@ -558,11 +577,14 @@ def admin_named_location(now: datetime, person: str, fix: dict, snapshot: dict) 
             zones[label] = attrs
     label = _confirmed_gps_zone(observed, fix, zones)
     if label:
-        return {"name": label, "recent": now - observed <= GPS_RECENT}
+        return {"name": label, "recent": now - observed <= GPS_RECENT
+                and not _core_startup_report(observed, snapshot.get("sensor.uptime"))}
     return None
 
 
-def _zone_visit_summary(fixes: list[dict], zones: dict[str, dict], now: datetime) -> list[dict]:
+def _zone_visit_summary(
+    fixes: list[dict], zones: dict[str, dict], now: datetime, *, uptime: dict | None = None,
+) -> list[dict]:
     rows = {label: {"name": label, "observed_seconds": 0, "fixes": 0,
                     "first_fix_at": None, "last_fix_at": None, "current": False} for label in zones}
     ordered = sorted(
@@ -572,7 +594,7 @@ def _zone_visit_summary(fixes: list[dict], zones: dict[str, dict], now: datetime
     last_at = None
     last_zone = None
     for at, event in ordered:
-        zone = _confirmed_gps_zone(at, {**event, "last_updated": at}, zones) if at <= now else None
+        zone = _confirmed_gps_zone(at, {**event, "last_updated": at}, zones, uptime=uptime) if at <= now else None
         if zone:
             row = rows[zone]
             if zone == last_zone and last_at and at - last_at <= GPS_RECENT:
@@ -589,7 +611,8 @@ def _zone_visit_summary(fixes: list[dict], zones: dict[str, dict], now: datetime
 @lru_cache(maxsize=64)
 def admin_phone_visit_times(tracker: str, day: date, minute: int) -> dict:
     now = datetime.fromtimestamp(minute * 60 + 59, timezone.utc)
-    zones = admin_visit_zones(cached_home_assistant_directory()["states"])
+    snapshot = cached_home_assistant_directory()["states"]
+    zones = admin_visit_zones(snapshot)
     start = datetime.combine(day, time.min, tzinfo=ROME).astimezone(timezone.utc)
     end = min(start.astimezone(ROME) + timedelta(days=1), now)
     token = home_assistant_token()
@@ -602,7 +625,9 @@ def admin_phone_visit_times(tracker: str, day: date, minute: int) -> dict:
     with urlopen(request, timeout=8) as response:
         result = json.loads(response.read(2 * 1024 * 1024))
     fixes = result[0] if isinstance(result, list) and result and isinstance(result[0], list) else []
-    return {"day": day.isoformat(), "zones": _zone_visit_summary(fixes, zones, min(end, now) if day == now.astimezone(ROME).date() else now)}
+    return {"day": day.isoformat(), "zones": _zone_visit_summary(
+        fixes, zones, end if day == now.astimezone(ROME).date() else now, uptime=snapshot.get("sensor.uptime"),
+    )}
 
 
 def display_presence() -> dict:
@@ -619,7 +644,7 @@ def display_presence() -> dict:
         wifi_ssid_sensors = _configured_phone_trackers("presence_wifi_ssid_sensors", set(), "sensor")
         states = {entity: item for entity, item in snapshot.items()
                   if PERSON_ID.fullmatch(entity) or entity.startswith("device_tracker.")
-                  or entity in wifi_ssid_sensors.values()}
+                  or entity == "sensor.uptime" or entity in wifi_ssid_sensors.values()}
         hidden = {entity for entity, item in states.items() if (item.get("attributes") or {}).get("user_id") in blocked}
         hidden.update(entity for entity, profile in profiles.items() if profile.get("ha_user_id") in blocked)
         people, cars, camera_events = _presence_rows(now)

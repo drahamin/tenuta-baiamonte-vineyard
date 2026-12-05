@@ -459,11 +459,43 @@ def test_people_card_uses_fresh_verified_phone_when_person_source_is_old(monkeyp
 
     monkeypatch.setattr(security, "_review_phone_targets", lambda: {})
     monkeypatch.setattr(display_presence, "_configured_phone_trackers", lambda *_: {person: linked})
-    monkeypatch.setattr(main, "cached_home_assistant_directory", lambda: {"states": {}})
+    directory = {}
+    monkeypatch.setattr(main, "cached_home_assistant_directory", lambda: {"states": directory})
     monkeypatch.setattr(main, "_person_whatsapp_ivr", lambda *_: {})
 
     row = main._admin_people_directory([spec], states, set(), {})[0][0]
     assert (row["location_source_entity"], row["last_updated"], row["latitude"]) == (linked, fresh, 40)
+    directory["sensor.uptime"] = {"state": (now - timedelta(minutes=3)).isoformat()}
+    states[selected]["last_updated"] = fresh
+    row = main._admin_people_directory([spec], states, set(), {})[0][0]
+    assert row["location_unconfirmed_after_restart"]
+    assert (row["presence"], row["last_updated"], row["latitude"]) == ("uncertain", None, None)
+
+    directory.clear()
+    states[selected]["last_updated"] = old
     phone["attributes"]["source_type"] = "router"
     row = main._admin_people_directory([spec], states, set(), {})[0][0]
     assert (row["location_source_entity"], row["last_updated"], row["latitude"]) == (selected, old, None)
+
+
+def test_phone_refresh_does_not_accept_startup_report(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    from app import intelligence
+    from app.domains import dashboard_routes
+
+    now = datetime.now(timezone.utc)
+    started = now - timedelta(minutes=10)
+    states = {
+        "/states/sensor.uptime": {"state": started.isoformat()},
+        "/states/device_tracker.example": {
+            "state": "not_home",
+            "last_updated": (started + timedelta(minutes=2)).isoformat(),
+            "attributes": {"source_type": "gps", "latitude": 40, "longitude": 12, "gps_accuracy": 10},
+        },
+    }
+    monkeypatch.setattr(intelligence, "_ha_get", states.get)
+
+    assert dashboard_routes._people_phone_fix_time("device_tracker.example") is None
+    states["/states/device_tracker.example"]["last_updated"] = now.isoformat()
+    assert dashboard_routes._people_phone_fix_time("device_tracker.example") == now

@@ -2117,9 +2117,9 @@ def _phone_review_position(tracker: str, earliest: datetime, now: datetime) -> d
     from .display_presence import _gps_position
 
     states = {row["entity_id"]: row for row in _ha_get("/states") or []
-              if row.get("entity_id") in {tracker, "zone.home"}}
+              if row.get("entity_id") in {tracker, "zone.home", "sensor.uptime"}}
     zone = (states.get("zone.home") or {}).get("attributes") or {}
-    position = _gps_position(now, states.get(tracker) or {}, zone)
+    position = _gps_position(now, states.get(tracker) or {}, zone, uptime=states.get("sensor.uptime"))
     if position and position[1] >= earliest:
         return {"status": position[0], "checked_at": position[1].isoformat()}
     return {"status": "waiting"}

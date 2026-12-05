@@ -636,7 +636,10 @@ def state_timestamp(item: dict[str, Any]) -> str | None:
 
 
 def _admin_people_directory(people_specs, labor_ha_states, camera_identity_entities, retired_worker_registry):
-    from .domains.display_presence import GPS_RECENT, _configured_phone_trackers, _confirmed_gps_zone, admin_named_location, admin_visit_zones
+    from .domains.display_presence import (
+        GPS_RECENT, _configured_phone_trackers, _confirmed_gps_zone, _gps_startup_state,
+        admin_named_location, admin_visit_zones,
+    )
 
     from .domains.security import _review_phone_targets
 
@@ -645,6 +648,7 @@ def _admin_people_directory(people_specs, labor_ha_states, camera_identity_entit
     gps_links = _configured_phone_trackers("presence_gps_phone_trackers", set())
     directory_states = cached_home_assistant_directory()["states"]
     zones = admin_visit_zones(directory_states)
+    uptime = directory_states.get("sensor.uptime")
     checked_at = datetime.now(timezone.utc)
     gps_recent_minutes = int(GPS_RECENT.total_seconds() // 60)
     for spec in people_specs:
@@ -678,8 +682,9 @@ def _admin_people_directory(people_specs, labor_ha_states, camera_identity_entit
         source_state = labor_ha_states.get(source_entity) if source_entity.startswith("device_tracker.") else None
         source_is_stale = bool(source_entity) and not recent_ha_state(source_state or {}, 120)
         gps_is_fresh = bool(gps_item) and recent_ha_state(gps_item, 120)
-        person_presence = None if source_is_stale else current_home_assistant_presence(person_item)
-        gps_presence = current_home_assistant_presence(gps_item) if gps_is_fresh else None
+        source_gps_restored = _gps_startup_state(source_state or {}, uptime)
+        person_presence = None if source_is_stale or source_gps_restored else current_home_assistant_presence(person_item)
+        gps_presence = current_home_assistant_presence(gps_item) if gps_is_fresh and not _gps_startup_state(gps_item, uptime) else None
         live_presence = person_presence or gps_presence
         camera_fresh = any(recent_ha_state(item, 30) for item in camera_rows)
         if live_presence == "on_site" or camera_fresh:
@@ -698,18 +703,20 @@ def _admin_people_directory(people_specs, labor_ha_states, camera_identity_entit
         linked_accuracy = linked_attributes.get("gps_accuracy")
         location_source = (source_state or person_item) if location_item is person_item else location_item
         if (
-            not recent_ha_state(location_source, gps_recent_minutes)
+            (not recent_ha_state(location_source, gps_recent_minutes) or _gps_startup_state(location_source, uptime))
             and linked_attributes.get("source_type") == "gps"
             and linked_phone.get("state") not in {None, "unknown", "unavailable"}
             and isinstance(linked_accuracy, (int, float)) and 0 < linked_accuracy <= 50
             and valid_location(linked_phone)
             and recent_ha_state(linked_phone, gps_recent_minutes)
+            and not _gps_startup_state(linked_phone, uptime)
         ):
             location_item = location_source = linked_phone
         location_attributes = location_item.get("attributes") or {}
         latitude = location_attributes.get("latitude")
         longitude = location_attributes.get("longitude")
-        location_fresh = bool(location_item) and recent_ha_state(location_source, 120)
+        location_restored = _gps_startup_state(location_source, uptime)
+        location_fresh = bool(location_item) and recent_ha_state(location_source, 120) and not location_restored
         location_source_entity = (
             source_entity
             if location_item is person_item and source_entity.startswith("device_tracker.")
@@ -722,7 +729,7 @@ def _admin_people_directory(people_specs, labor_ha_states, camera_identity_entit
             "whatsapp_ivr": _person_whatsapp_ivr(str(spec.get("person_entity") or ""), str(spec.get("name") or "")),
             "presence": presence,
             "gps_presence_zone": _confirmed_gps_zone(
-                checked_at, labor_ha_states.get(gps_links.get(spec["person_entity"])) or {}, zones,
+                checked_at, linked_phone, zones, uptime=uptime,
             ),
             "phone_location_update_enabled": spec["person_entity"] in phone_targets,
             "gps_visit_time_enabled": spec["person_entity"] in gps_links,
@@ -732,7 +739,8 @@ def _admin_people_directory(people_specs, labor_ha_states, camera_identity_entit
                 directory_states,
             ),
             "location": location_item.get("state") or person_item.get("state") or "unknown",
-            "last_updated": state_timestamp(location_source or person_item),
+            "last_updated": None if location_restored else state_timestamp(location_source or person_item),
+            "location_unconfirmed_after_restart": location_restored,
             "latitude": latitude if location_fresh else None,
             "longitude": longitude if location_fresh else None,
             "gps_accuracy": location_attributes.get("gps_accuracy") if location_fresh else None,
@@ -1006,8 +1014,14 @@ def _admin_control_payload(request: Request, *, payroll_only: bool = False, peop
         source_state = labor_ha_states.get(source_entity) if source_entity.startswith("device_tracker.") else None
         source_is_stale = bool(source_entity) and not recent_ha_state(source_state or {}, 120)
         gps_is_fresh = bool(gps_item) and recent_ha_state(gps_item, 120)
-        person_presence = None if source_is_stale else current_home_assistant_presence(person_item)
-        gps_presence = current_home_assistant_presence(gps_item) if gps_is_fresh else None
+        source_gps_restored = (source_state or {}).get("attributes", {}).get("source_type") == "gps" and (
+            _core_startup_report(_utc(state_timestamp(source_state)), uptime)
+        )
+        phone_gps_restored = (gps_item.get("attributes") or {}).get("source_type") == "gps" and (
+            _core_startup_report(_utc(state_timestamp(gps_item)), uptime)
+        )
+        person_presence = None if source_is_stale or source_gps_restored else current_home_assistant_presence(person_item)
+        gps_presence = current_home_assistant_presence(gps_item) if gps_is_fresh and not phone_gps_restored else None
         live_presence = person_presence or gps_presence
         camera_evidence = recent_camera_match(person["camera_aliases"])
         camera_match_fresh = bool(camera_evidence)
