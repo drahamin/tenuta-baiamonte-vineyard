@@ -568,6 +568,8 @@ def test_phone_location_request_uses_only_mapped_entitlement_and_throttles_repea
 
     class Cursor:
         def execute(self, query, params):
+            if "FROM audit_events" in query:
+                assert "occurred_at>=NOW(6)-INTERVAL 15 MINUTE" in query
             self.query = query
 
         def fetchone(self):

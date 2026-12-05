@@ -432,3 +432,38 @@ class AdminPeopleLaborTests(unittest.TestCase):
         self.assertIn("function hasActiveWorkerPaymentEntry()", javascript)
         self.assertIn("form.contains(document.activeElement)", javascript)
         self.assertIn("!hasActiveWorkerPaymentEntry()", javascript)
+
+
+def test_people_card_uses_fresh_verified_phone_when_person_source_is_old(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    from app import main
+    from app.domains import display_presence, security
+
+    now = datetime.now(timezone.utc)
+    old = (now - timedelta(hours=18)).isoformat()
+    fresh = (now - timedelta(minutes=1)).isoformat()
+    person = "person.example"
+    linked = "device_tracker.linked"
+    selected = "device_tracker.selected"
+    spec = {"key": "example", "person_entity": person, "gps_entity": linked}
+    phone = {"entity_id": linked, "state": "not_home", "last_updated": fresh,
+             "attributes": {"source_type": "gps", "latitude": 40, "longitude": 10, "gps_accuracy": 10}}
+    states = {
+        person: {"state": "not_home", "last_updated": fresh, "attributes":
+                 {"source": selected, "latitude": 42, "longitude": 12}},
+        selected: {"entity_id": selected, "state": "not_home", "last_updated": old,
+                   "attributes": {"source_type": "gps", "latitude": 42, "longitude": 12, "gps_accuracy": 10}},
+        linked: phone,
+    }
+
+    monkeypatch.setattr(security, "_review_phone_targets", lambda: {})
+    monkeypatch.setattr(display_presence, "_configured_phone_trackers", lambda *_: {person: linked})
+    monkeypatch.setattr(main, "cached_home_assistant_directory", lambda: {"states": {}})
+    monkeypatch.setattr(main, "_person_whatsapp_ivr", lambda *_: {})
+
+    row = main._admin_people_directory([spec], states, set(), {})[0][0]
+    assert (row["location_source_entity"], row["last_updated"], row["latitude"]) == (linked, fresh, 40)
+    phone["attributes"]["source_type"] = "router"
+    row = main._admin_people_directory([spec], states, set(), {})[0][0]
+    assert (row["location_source_entity"], row["last_updated"], row["latitude"]) == (selected, old, None)

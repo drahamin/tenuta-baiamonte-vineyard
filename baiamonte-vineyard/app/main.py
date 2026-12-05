@@ -636,7 +636,7 @@ def state_timestamp(item: dict[str, Any]) -> str | None:
 
 
 def _admin_people_directory(people_specs, labor_ha_states, camera_identity_entities, retired_worker_registry):
-    from .domains.display_presence import _configured_phone_trackers, _confirmed_gps_zone, admin_named_location, admin_visit_zones
+    from .domains.display_presence import GPS_RECENT, _configured_phone_trackers, _confirmed_gps_zone, admin_named_location, admin_visit_zones
 
     from .domains.security import _review_phone_targets
 
@@ -646,6 +646,7 @@ def _admin_people_directory(people_specs, labor_ha_states, camera_identity_entit
     directory_states = cached_home_assistant_directory()["states"]
     zones = admin_visit_zones(directory_states)
     checked_at = datetime.now(timezone.utc)
+    gps_recent_minutes = int(GPS_RECENT.total_seconds() // 60)
     for spec in people_specs:
         person_item = labor_ha_states.get(spec["person_entity"]) or {}
         person_attributes = person_item.get("attributes") or {}
@@ -687,16 +688,28 @@ def _admin_people_directory(people_specs, labor_ha_states, camera_identity_entit
             presence = "away"
         else:
             presence = "uncertain"
-        # The HA Person entity is authoritative: it already resolves the best
-        # tracker configured for that person. Do not replace it with another
-        # tracker solely because that tracker updated more recently.
+        # Keep the HA Person location unless its source is old and a verified
+        # linked phone has since reported fresh GPS.
         location_item = person_item if valid_location(person_item) else next(
             (item for item in phone_states if valid_location(item)), {}
         )
+        linked_phone = labor_ha_states.get(gps_links.get(spec["person_entity"])) or {}
+        linked_attributes = linked_phone.get("attributes") or {}
+        linked_accuracy = linked_attributes.get("gps_accuracy")
+        location_source = (source_state or person_item) if location_item is person_item else location_item
+        if (
+            not recent_ha_state(location_source, gps_recent_minutes)
+            and linked_attributes.get("source_type") == "gps"
+            and linked_phone.get("state") not in {None, "unknown", "unavailable"}
+            and isinstance(linked_accuracy, (int, float)) and 0 < linked_accuracy <= 50
+            and valid_location(linked_phone)
+            and recent_ha_state(linked_phone, gps_recent_minutes)
+        ):
+            location_item = location_source = linked_phone
         location_attributes = location_item.get("attributes") or {}
         latitude = location_attributes.get("latitude")
         longitude = location_attributes.get("longitude")
-        location_fresh = bool(location_item) and recent_ha_state(location_item, 120)
+        location_fresh = bool(location_item) and recent_ha_state(location_source, 120)
         location_source_entity = (
             source_entity
             if location_item is person_item and source_entity.startswith("device_tracker.")
@@ -719,7 +732,7 @@ def _admin_people_directory(people_specs, labor_ha_states, camera_identity_entit
                 directory_states,
             ),
             "location": location_item.get("state") or person_item.get("state") or "unknown",
-            "last_updated": state_timestamp(location_item or person_item),
+            "last_updated": state_timestamp(location_source or person_item),
             "latitude": latitude if location_fresh else None,
             "longitude": longitude if location_fresh else None,
             "gps_accuracy": location_attributes.get("gps_accuracy") if location_fresh else None,

@@ -80,39 +80,52 @@ function renderAdminPersonVisitTime(person){
   refresh();
 }
 
+const peoplePhoneRequests=new Map();
+
+function renderPhoneRequestState(controls,personEntity){
+  const request=peoplePhoneRequests.get(personEntity);
+  controls.querySelector('button').disabled=Boolean(request?.pending);
+  controls.querySelector('[role=status]').textContent=request?.message||'';
+}
+
+function showPhoneRequestState(personEntity,pending,message){
+  peoplePhoneRequests.set(personEntity,{pending,message});
+  document.querySelectorAll('[data-phone-location-update]').forEach(controls=>{
+    if(controls.dataset.phoneLocationUpdate===personEntity)renderPhoneRequestState(controls,personEntity);
+  });
+}
+
 function renderAdminPersonLocationUpdate(host,person,dialog){
   if(!host||!person.phone_location_update_enabled)return;
+  const personEntity=person.person_entity;
   const controls=document.createElement('div');
+  controls.dataset.phoneLocationUpdate=personEntity;
   controls.innerHTML='<button type="button" class="secondary">Update location</button><small role="status"></small>';
   host.append(controls);
-  const isVisible=()=>controls.isConnected&&(!dialog||dialog.open);
-  const button=controls.querySelector('button'),status=controls.querySelector('[role=status]');
-  button.onclick=async()=>{
-    button.disabled=true;
-    status.textContent='Requesting a phone fix…';
-    const endpoint=`api/v1/admin/people/${encodeURIComponent(person.person_entity)}/location-update`;
+  renderPhoneRequestState(controls,personEntity);
+  controls.querySelector('button').onclick=async()=>{
+    if(peoplePhoneRequests.get(personEntity)?.pending)return;
+    showPhoneRequestState(personEntity,true,'Requesting a phone fix…');
+    const endpoint=`api/v1/admin/people/${encodeURIComponent(personEntity)}/location-update`;
     try{
       const request=await api(endpoint,{method:'POST'});
-      if(!isVisible())return;
       if(!request.sent){
-        status.textContent='A request was made within the last 15 minutes.';
+        showPhoneRequestState(personEntity,false,'A request was made within the last 15 minutes.');
         return;
       }
-      status.textContent='Waiting for the phone to report…';
+      showPhoneRequestState(personEntity,true,'Waiting for the phone to report…');
       for(let check=0;check<8;check++){
         await new Promise(resolve=>setTimeout(resolve,2500));
-        if(!isVisible())return;
         const result=await api(`${endpoint}?after=${encodeURIComponent(request.after)}`,{cache:'no-store'});
         if(!result.updated)continue;
-        await loadAdminControl();
-        if(dialog&&isVisible())openAdminPerson(person.key);
+        await loadAdminControl('people');
+        showPhoneRequestState(personEntity,false,'New phone location received.');
+        if(dialog?.open&&controls.isConnected)openAdminPerson(person.key);
         return;
       }
-      status.textContent='The phone has not reported a new location yet.';
+      showPhoneRequestState(personEntity,false,'No new fix received. Open Home Assistant on the linked phone to update its location.');
     }catch(error){
-      status.textContent=error.message||'The location request failed.';
-    }finally{
-      button.disabled=false;
+      showPhoneRequestState(personEntity,false,error.message||'The location request failed.');
     }
   };
 }
