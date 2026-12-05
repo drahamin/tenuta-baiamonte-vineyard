@@ -1181,7 +1181,9 @@ def refresh_cistern_level() -> dict[str, Any]:
     temporary_snapshot = CISTERN_SNAPSHOT_PATH.with_suffix(".tmp")
     temporary_snapshot.write_bytes(image)
     temporary_snapshot.replace(CISTERN_SNAPSHOT_PATH)
-    CISTERN_SNAPSHOT_PATH.with_suffix(".json").write_text(json.dumps({"media_type": mime, "captured_at": received_at.isoformat()}), encoding="utf-8")
+    CISTERN_SNAPSHOT_PATH.with_suffix(".json").write_text(json.dumps({
+        "media_type": mime, "captured_at": received_at.isoformat(), "camera_entity_id": entity_id,
+    }), encoding="utf-8")
     dashboard_snapshot = Path("/homeassistant/www/baiamonte-camera-cache/cistern-internal.jpg")
     dashboard_snapshot.parent.mkdir(parents=True, exist_ok=True)
     dashboard_temporary = dashboard_snapshot.with_suffix(".tmp")

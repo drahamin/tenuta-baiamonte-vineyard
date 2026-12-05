@@ -26,7 +26,7 @@ from .ha_auth import home_assistant_token
 from .domains.display_presence import calendar_presence_days, display_presence, internal_presence_request
 from .domains.camera_preview import PreviewBusy, main_doorbell_preview
 from .domains.camera_snapshot_evidence import saved_snapshot_evidence, snapshot_evidence, write_saved_snapshot, source_capture_value
-from .intelligence import CISTERN_SNAPSHOT_PATH, VINEYARD_VISUAL_SNAPSHOT_PATH
+from .intelligence import CISTERN_SNAPSHOT_PATH, VINEYARD_VISUAL_SNAPSHOT_PATH, current_cistern_camera_entity
 
 
 logger = logging.getLogger(__name__)
@@ -604,6 +604,24 @@ def _camera_snapshot(entity_id: str) -> Response:
     now = time.monotonic()
     cached = _camera_cache.get(entity_id)
     saved = _saved_camera(entity_id)
+    if entity_id == current_cistern_camera_entity():
+        # Water uses a separate capture path. The Eufy proxy can still hold a
+        # much older still even after the water inspection has a newer image.
+        try:
+            metadata = json.loads(CISTERN_SNAPSHOT_PATH.with_suffix(".json").read_text(encoding="utf-8"))
+            source = metadata.get("camera_entity_id") or "camera.cisterna"
+            taken = snapshot_evidence(metadata.get("captured_at"))["captured_at"]
+            if (source == entity_id and taken and (not saved or not saved[3] or taken >= saved[3])
+                    and (not cached or not cached[3] or taken >= cached[3])):
+                content = CISTERN_SNAPSHOT_PATH.read_bytes()
+                if content:
+                    return Response(
+                        content,
+                        media_type=str(metadata.get("media_type") or "image/jpeg"),
+                        headers=_camera_headers(entity_id, "cistern-cache", captured_at=taken),
+                    )
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass
     # The scheduler is another process: its verified disk frame may advance
     # while this worker still holds older pixels in memory.
     if saved and saved[3] and (not cached or (not cached[3] and not _observed_preview(entity_id, cached[1])) or (cached[3] and saved[3] > cached[3])):
