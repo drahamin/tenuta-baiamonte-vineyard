@@ -234,6 +234,33 @@ def test_parking_references_prefer_latest_human_review_and_exclude_conflicting_c
     assert loaded == ["golf-new", "opel-new", "golf-side", "opel-side"]
 
 
+
+def test_parking_references_keep_different_capture_periods_after_batch_review(monkeypatch):
+    from datetime import datetime, timedelta
+
+    from app.domains import security
+
+    observed = datetime(2026, 1, 10, 15)
+    records = [
+        {"known_vehicle_id": "car", "evidence_id": evidence, "front_direction": "unclear",
+         "observed_at": observed - timedelta(minutes=minutes)}
+        for evidence, minutes in (("latest", 0), ("same-lighting", 4), ("earlier", 90), ("morning", 360))
+    ]
+
+    def fetch(query, params):
+        assert "ORDER BY period_rank,reviewed_at DESC,observed_at DESC,id" in query
+        assert "e.width_px>=75" in query
+        return records
+
+    monkeypatch.setattr(security, "estate_id", lambda: "estate")
+    monkeypatch.setattr(security, "fetch_all", fetch)
+    monkeypatch.setattr(security, "_parking_reference_image", lambda key: key.encode())
+
+    assert security._reviewed_parking_references(
+        "camera.parking", {"car"}, observed, samples_per_vehicle=3,
+    ) == {"car": [b"latest", b"earlier", b"morning"]}
+
+
 def test_plate_learning_combines_only_consistent_multi_frame_patterns():
     assert _merge_plate_patterns(["AB?23CD", "A?123CD"]) == "AB123CD"
     assert _merge_plate_patterns(["AB?23CD"]) is None

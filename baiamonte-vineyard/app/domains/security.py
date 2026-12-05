@@ -767,7 +767,10 @@ def _reviewed_parking_references(
     params = (estate_id(), camera, *sorted(known_ids))
     placeholders = ",".join(["%s"] * len(known_ids))
     if observed_at is not None:
-        bounds = "AND m.movement_state='parked' AND m.observed_at BETWEEN %s AND %s "
+        bounds = (
+            "AND m.movement_state='parked' AND m.observed_at BETWEEN %s AND %s "
+            "AND e.width_px>=75 AND e.height_px>=35 AND e.width_px/e.height_px BETWEEN 1.1 AND 3.8 "
+        )
         params += (observed_at - PARKING_REFERENCE_MAX_AGE, observed_at)
     candidates = fetch_all(
         "WITH reviewed AS ("
@@ -783,10 +786,13 @@ def _reviewed_parking_references(
         "AND m.reviewed_by IS NOT NULL AND m.reviewed_by NOT IN ('','automatic_known_vehicle','automatic_parking_repeat','parking_evidence_reconciliation') "
         "AND e.camera_entity_id=m.camera_entity_id AND e.source_kind='security_vehicle_crop' "
         "AND (e.legal_hold=1 OR e.retention_until>UTC_TIMESTAMP()) "
-        f"{bounds}), ranked AS ("
+        f"{bounds}), capture_periods AS ("
+        "SELECT *,ROW_NUMBER() OVER (PARTITION BY known_vehicle_id,"
+        "TIMESTAMPDIFF(MINUTE,'2000-01-01',observed_at) DIV 30 "
+        "ORDER BY reviewed_at DESC,observed_at DESC,id) period_rank FROM reviewed WHERE duplicate_rank=1), ranked AS ("
         "SELECT *,ROW_NUMBER() OVER (PARTITION BY known_vehicle_id "
-        "ORDER BY reviewed_at DESC,observed_at DESC,id) vehicle_rank FROM reviewed WHERE duplicate_rank=1) "
-        "SELECT known_vehicle_id,evidence_id,front_direction FROM ranked WHERE vehicle_rank<=12 "
+        "ORDER BY period_rank,reviewed_at DESC,observed_at DESC,id) vehicle_rank FROM capture_periods) "
+        "SELECT known_vehicle_id,evidence_id,front_direction,observed_at FROM ranked WHERE vehicle_rank<=12 "
         "ORDER BY vehicle_rank,reviewed_at DESC,observed_at DESC,id",
         params,
     )
@@ -796,14 +802,22 @@ def _reviewed_parking_references(
     references: dict[str, list[bytes]] = {}
     seen: set[str] = set()
     directions: dict[str, set[str]] = {}
-    for prefer_variety in (True, False):
+    capture_times: dict[str, list[datetime]] = {}
+    for selection in ("view", "time", "remaining"):
         for item in candidates:
             vehicle_id, evidence_id = str(item["known_vehicle_id"]), str(item["evidence_id"])
             direction = str(item.get("front_direction") or "unclear")
             views = references.get(vehicle_id, [])
             if len(owners[evidence_id]) != 1 or evidence_id in seen or len(views) >= samples_per_vehicle:
                 continue
-            if (not views and len(references) >= 4) or (prefer_variety and direction in directions.get(vehicle_id, set())):
+            if not views and len(references) >= 4:
+                continue
+            if selection == "view" and direction in directions.get(vehicle_id, set()):
+                continue
+            captured_at = item.get("observed_at")
+            if selection == "time" and captured_at and any(
+                abs(captured_at - earlier) < timedelta(minutes=30) for earlier in capture_times.get(vehicle_id, [])
+            ):
                 continue
             seen.add(evidence_id)
             sample = _parking_reference_image(evidence_id)
@@ -811,6 +825,8 @@ def _reviewed_parking_references(
                 continue
             references.setdefault(vehicle_id, []).append(sample)
             directions.setdefault(vehicle_id, set()).add(direction)
+            if captured_at:
+                capture_times.setdefault(vehicle_id, []).append(captured_at)
     return references
 
 
@@ -1188,7 +1204,7 @@ def _save_vehicle_frame(
     if parking:
         known_ids = set(known_candidates)
         recent_references = (
-            _reviewed_parking_references(camera, known_ids, observed_at, samples_per_vehicle=4) if crops else {}
+            _reviewed_parking_references(camera, known_ids, observed_at, samples_per_vehicle=6) if crops else {}
         )
         arrivals = _verified_gate_arrivals(observed_at, include_reviewed_identity=True) if crops else []
         gate_arrivals = {str(item["known_vehicle_id"]) for item in arrivals}

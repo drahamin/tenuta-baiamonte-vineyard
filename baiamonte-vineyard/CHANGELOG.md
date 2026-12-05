@@ -1,3 +1,7 @@
+## 1.11.209
+
+- Use confirmed parking crops from different capture periods and viewpoints when matching repeat sightings. Keep the existing identity confirmation rules.
+
 ## 1.11.208
 
 - Use Home Assistant Core uptime to keep restored phone locations from confirming presence or satisfying a phone refresh. Show an unconfirmed location as last known and prioritize confirmed estate presence on the People card.
