@@ -298,11 +298,13 @@ def test_gps_confirms_only_fresh_accurate_fixes_inside_the_estate_boundary():
     zone = {"latitude": 40.0, "longitude": 12.0, "radius": 100}
     fix = NOW - timedelta(minutes=3)
 
-    def projected(phone_state="Regional zone", latitude=40.0003, accuracy=10, reported=fix, radius=100):
+    def projected(phone_state="Regional zone", latitude=40.0003, accuracy=10, reported=fix, radius=100, started=None):
         states = {"person.worker": {"state": "home", "attributes": {"source": phone_id}},
                   phone_id: {"state": phone_state, "last_updated": reported, "attributes": {
                       "source_type": "gps", "latitude": latitude, "longitude": 12.0, "gps_accuracy": accuracy,
                   }}}
+        if started:
+            states["sensor.uptime"] = {"state": started.isoformat()}
         return project_presence(NOW, {}, states, [], [], estate_zone={**zone, "radius": radius},
                                 gps_phone_trackers={"person.worker": phone_id})
 
@@ -317,6 +319,9 @@ def test_gps_confirms_only_fresh_accurate_fixes_inside_the_estate_boundary():
     assert projected(phone_state="home", accuracy=75) == []
     assert projected(phone_state="home", reported=NOW - timedelta(minutes=21)) == []
     assert projected(radius=18_000) == []
+    assert projected(started=fix - timedelta(minutes=2)) == []
+    assert projected(started=fix + timedelta(seconds=10)) == []
+    assert projected(started=fix - timedelta(minutes=6))[0]["status"] == "on_site"
 
 
 def test_wifi_ssid_evidence_requires_the_linked_sensor_and_exact_estate_network():
@@ -374,6 +379,10 @@ def test_admin_named_locations_are_person_scoped_and_distinguish_last_known(monk
     assert display_presence.admin_named_location(now, "person.example", fix, snapshot) == {
         "name": "Example office", "recent": True,
     }
+    started = now - timedelta(minutes=2)
+    assert display_presence.admin_named_location(
+        now, "person.example", fix, {**snapshot, "sensor.uptime": {"state": started.isoformat()}},
+    ) == {"name": "Example office", "recent": False}
     assert display_presence.admin_named_location(now, "person.unlinked", fix, snapshot) is None
     later = now + timedelta(minutes=25)
     assert display_presence.admin_named_location(later, "person.example", fix, snapshot) == {

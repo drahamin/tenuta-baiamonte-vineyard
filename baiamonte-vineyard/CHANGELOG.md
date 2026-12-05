@@ -1,3 +1,7 @@
+## 1.11.208
+
+- Use Home Assistant Core uptime to keep restored phone locations from confirming presence or satisfying a phone refresh. Show an unconfirmed location as last known and prioritize confirmed estate presence on the People card.
+
 ## 1.11.207
 
 - Keep phone update status visible during People refreshes, honor the 15-minute cooldown, and use a fresh linked phone fix when the selected location source is stale.
