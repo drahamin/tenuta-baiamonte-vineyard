@@ -61,3 +61,30 @@
 .eufy-roster-row>div,.eufy-roster-row>label{flex:1 1 12rem;min-width:0}
 .eufy-roster-row small{display:block;color:var(--muted);margin-top:.15rem}
 .eufy-roster-row label{display:grid;gap:.25rem}
+
+.security-review-images {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+  gap: 10px;
+}
+.security-review-images section {
+  min-width: 0;
+}
+.security-review-images [data-review-subject] {
+  padding: 7px;
+  border: 1px solid var(--gold);
+  border-radius: 12px;
+}
+.security-review-images h3 {
+  margin: 0 0 6px;
+  font-size: .9rem;
+}
+.security-review-images .security-review-frame {
+  min-height: 98px;
+}
+.security-review-images img {
+  max-height: min(29dvh, 240px);
+}
+.security-review-images img[hidden] {
+  display: none;
+}

@@ -148,6 +148,10 @@ def test_vehicle_only_review_links_car_without_changing_its_registered_plate(mon
                 self.writes.append((statement, values))
 
         def fetchone(self):
+            if "FROM worker_camera_evidence" in self.statement:
+                return {"frame_sha256": "frame"}
+            if "source_key=SHA2" in self.statement:
+                return {"id": "another-detection"}
             return current if "estate_vehicle_movements" in self.statement else {"id": "estate"}
 
         def fetchall(self):
@@ -176,6 +180,14 @@ def test_vehicle_only_review_links_car_without_changing_its_registered_plate(mon
     assert cursor.writes[0][1][:3] == ("exit", None, True)
     assert cursor.writes[1][1][0] is None
     assert len(cursor.writes) == 2
+
+
+    current.update(observation_zone="main_parking", camera_entity_id="camera.parking",
+                   observed_at="capture-time", vehicle_index=1, source_key="sighting-key")
+    cursor.writes.clear()
+    with pytest.raises(HTTPException, match="already confirmed"):
+        security.update_vehicle_movement("sighting", {**payload, "confirm_vehicle_only": True}, None)
+    assert not cursor.writes
 
 
 def test_parking_uses_confirmed_reference_instead_of_changing_model_labels():

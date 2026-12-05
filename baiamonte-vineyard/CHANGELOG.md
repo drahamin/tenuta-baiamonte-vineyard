@@ -1,3 +1,7 @@
+## 1.11.206
+
+- Show the original camera frame alongside the selected vehicle crop and strengthen duplicate detection and review checks.
+
 ## 1.11.205
 
 - Add Admin Analytics with live, read-only Google Analytics and Search Console reports.

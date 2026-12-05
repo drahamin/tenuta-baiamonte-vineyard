@@ -663,7 +663,8 @@ def _analyze_frame(
         "movement_state:'entry'|'exit'|'parked'|'passing'|'unknown',confidence:0..1,"
         "reason:string}]}. "
         "Return one row for every distinct visible vehicle, including a partially hidden one when enough of it is visible. "
-        "Check behind and beside each vehicle. Never merge overlapping vehicles or copy a plate or appearance to a different vehicle. "
+        "Check behind and beside each vehicle. Count each physical vehicle once, even if multiple parts are visible. "
+        "When two vehicles overlap, draw a separate tight box for each one you can distinguish; never copy a plate or appearance to a different vehicle. "
         "Read a license plate only when characters are genuinely legible; never guess hidden characters. "
         "Always include a tight vehicle_box using 0..1000 coordinates. When a plate is visible, include its tight plate_box even if the characters are too small to read. "
         "Do not identify owners or drivers. Use null for a make, model, or color that cannot be seen reliably. "
@@ -692,6 +693,43 @@ def _analyze_frame(
         return {"updated": True, "model": str(result.get("model") or settings.openai_model), "analysis": json.loads(_response_text(result) or "{}")}
     except Exception as error:
         return {"updated": False, "reason": f"Security analysis unavailable: {type(error).__name__}"}
+
+
+def _deduplicate_vehicle_boxes(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep one detection when two boxes cover essentially the same vehicle."""
+    boxes = []
+    for row in rows:
+        box = row.get("vehicle_box")
+        if not isinstance(box, list) or len(box) != 4:
+            boxes.append(None)
+            continue
+        try:
+            left, top, right, bottom = (
+                max(0.0, min(1000.0, float(value))) for value in box
+            )
+        except (TypeError, ValueError):
+            boxes.append(None)
+            continue
+        boxes.append((left, top, right, bottom) if right > left and bottom > top else None)
+
+    kept = set()
+    for index in sorted(range(len(rows)), key=lambda index: -_percent(rows[index].get("confidence"))):
+        box = boxes[index]
+        if box is not None:
+            left, top, right, bottom = box
+            area = (right - left) * (bottom - top)
+            for other in kept:
+                if boxes[other] is None:
+                    continue
+                x1, y1, x2, y2 = boxes[other]
+                overlap = max(0, min(right, x2) - max(left, x1)) * max(0, min(bottom, y2) - max(top, y1))
+                if overlap >= 0.75 * (area + (x2 - x1) * (y2 - y1) - overlap):
+                    break
+            else:
+                kept.add(index)
+        else:
+            kept.add(index)
+    return [row for index, row in enumerate(rows) if index in kept]
 
 
 def _parking_vehicle_crops(image: bytes, rows: list[dict[str, Any]]) -> dict[int, bytes]:
@@ -1106,6 +1144,8 @@ def _save_vehicle_frame(
         # Periodic stills can mistake IR flare and foliage for a vehicle.
         # Keep the frame evidence but don't turn weak static detections into reviews.
         rows = [row for row in rows if _percent(row.get("confidence")) >= 65 or _plate(row.get("license_plate"))]
+    if not plate_backfill:
+        rows = _deduplicate_vehicle_boxes(rows)
     if not rows:
         with transaction() as (_, cursor):
             cursor.execute(
@@ -1924,19 +1964,36 @@ def scan_security_camera(request: Request) -> dict[str, Any]:
     return result
 
 
-def _other_vehicles_in_frame(row: dict[str, Any]) -> list[dict[str, Any]]:
+_REVIEW_CAPTURE_SQL = (
+    "SELECT f.evidence_id, f.frame_sha256 FROM worker_camera_evidence e "
+    "JOIN estate_vehicle_frame_checks f ON f.estate_id=e.estate_id AND f.camera_entity_id=e.camera_entity_id "
+    "AND f.evidence_id=e.id WHERE e.estate_id=%s AND e.camera_entity_id=%s AND e.captured_at=%s "
+    "AND SHA2(CONCAT(f.camera_entity_id,'|',f.frame_sha256,'|',%s),256)=%s LIMIT 1"
+)
+
+
+def _review_capture_params(estate: str, row: dict[str, Any]) -> tuple:
+    return estate, row["camera_entity_id"], row["observed_at"], row["vehicle_index"], row["source_key"]
+
+
+def _other_vehicles_in_frame(row: dict[str, Any], frame_digest: str | None = None) -> list[dict[str, Any]]:
     """Return separately detected vehicles from this camera capture."""
+    params = (estate_id(), row["camera_entity_id"], row["observed_at"])
+    frame_filter = ""
+    if frame_digest:
+        frame_filter = "AND source_key=SHA2(CONCAT(camera_entity_id,'|',%s,'|',vehicle_index),256) "
+        params += (frame_digest,)
     vehicles = fetch_all(
         "SELECT id,vehicle_index,evidence_id,vehicle_make,vehicle_model,vehicle_color,vehicle_type,"
         "movement_state,license_plate,subject_category,staff_person_entity,staff_name,known_vehicle_id,tag_label,"
         "flagged,flag_reason,review_status,review_notes FROM estate_vehicle_movements "
-        "WHERE estate_id=%s AND camera_entity_id=%s AND observed_at=%s ORDER BY vehicle_index LIMIT 13",
-        (estate_id(), row["camera_entity_id"], row["observed_at"]),
+        f"WHERE estate_id=%s AND camera_entity_id=%s AND observed_at=%s {frame_filter}ORDER BY vehicle_index LIMIT 13",
+        params,
     )
     # Each analysis assigns consecutive indexes. Repeated indexes can indicate
     # two separate images imported with the same event timestamp.
     indexes = [item["vehicle_index"] for item in vehicles]
-    if indexes != list(range(len(vehicles))) or len(vehicles) > 12:
+    if len(vehicles) > 12 or (not frame_digest and indexes != list(range(len(vehicles)))):
         return []
     if not any(item["id"] == row["id"] for item in vehicles):
         return []
@@ -1947,7 +2004,7 @@ def _other_vehicles_in_frame(row: dict[str, Any]) -> list[dict[str, Any]]:
 def get_vehicle_movement(movement_id: str) -> dict[str, Any]:
     """Load one complete movement so a seven-day sighting can always be reviewed."""
     row = fetch_one(
-        "SELECT id,vehicle_index,camera_entity_id,camera_name,observation_zone,observed_at,movement_state,front_direction,vehicle_type,vehicle_make,vehicle_model,"
+        "SELECT id,source_key,vehicle_index,camera_entity_id,camera_name,observation_zone,observed_at,movement_state,front_direction,vehicle_type,vehicle_make,vehicle_model,"
         "vehicle_color,license_plate,plate_country,plate_confidence_pct,staff_person_entity,staff_name,staff_match_confidence_pct,subject_category,"
         "known_vehicle_id,tag_label,flagged,flag_reason,confidence_pct,evidence_id,review_status,reviewed_by,reviewed_at,review_notes,edge_event_types,"
         "(SELECT plate.plate_pattern FROM estate_vehicle_plate_reads plate WHERE plate.estate_id=movement.estate_id AND plate.source_key=movement.source_key "
@@ -1983,13 +2040,17 @@ def get_vehicle_movement(movement_id: str) -> dict[str, Any]:
     row.setdefault("plate_evidence_views", 1 if row.get("partial_plate_pattern") else 0)
     observed = row.get("observed_at")
     if isinstance(observed, datetime):
-        row["other_vehicles"] = _other_vehicles_in_frame(row)
+        capture = fetch_one(_REVIEW_CAPTURE_SQL, _review_capture_params(estate_id(), row))
+        if capture:
+            row["frame_evidence_id"] = capture["evidence_id"]
+        row["other_vehicles"] = _other_vehicles_in_frame(row, (capture or {}).get("frame_sha256"))
         row["observed_at"] = observed.replace(tzinfo=timezone.utc).astimezone(ROME)
         gate_context = _parking_gate_context(str(row["camera_entity_id"]), observed)
         if gate_context is not None:
             row["gate_candidates"] = gate_context
     if _eligible_phone_review(row, datetime.now(timezone.utc)):
         row["phone_presence_people"] = sorted(_review_phone_targets())
+    row.pop("source_key", None)
     return row
 
 
@@ -2233,6 +2294,19 @@ def update_vehicle_movement(movement_id: str, payload: dict[str, Any], request: 
                 category = str(selected.get("subject_category") or category)
             elif current.get("review_status") == "unreviewed" and not current.get("staff_person_entity"):
                 person_entity = None
+        if review_status == "confirmed" and selected and current.get("observation_zone") == "main_parking":
+            cursor.execute(_REVIEW_CAPTURE_SQL, _review_capture_params(estate, current))
+            capture = cursor.fetchone()
+            if capture:
+                cursor.execute(
+                    "SELECT id FROM estate_vehicle_movements WHERE estate_id=%s AND camera_entity_id=%s "
+                    "AND observed_at=%s AND known_vehicle_id=%s AND review_status='confirmed' AND id<>%s "
+                    "AND source_key=SHA2(CONCAT(camera_entity_id,'|',%s,'|',vehicle_index),256) LIMIT 1",
+                    (estate, current["camera_entity_id"], current["observed_at"], known_vehicle_id,
+                     movement_id, capture["frame_sha256"]),
+                )
+                if cursor.fetchone():
+                    raise HTTPException(409, "This vehicle is already confirmed on another detection in this frame. Review that detection first.")
         staff = staff_candidates.get(person_entity or "")
         cursor.execute(
             "UPDATE estate_vehicle_movements SET movement_state=%s,license_plate=%s,"
